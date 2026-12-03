@@ -214,7 +214,27 @@ and read on every column named in `bindings`. With the cadence, locations and
 hangouts bindings it also sends same-city hangout reminders: every 30 minutes,
 between 10:00 and 20:00, a person whose cadence has passed since the newest
 logged hangout and whose single current base is the city you are in, at most
-once per cadence period. The APNs key is a Circle-only
+once per cadence period. For a separate saved-city arrival list, add a binding such as:
+
+```nix
+services.circle-push = {
+  findMyRosterFile = "/path/to/current-find-my-roster.json";
+  bindings.arrivalReminders = {
+    table = "circle_arrival_reminders";
+    fields = { id = "id"; person = "person_id"; city = "override_city";
+               country = "override_country"; deleted = "deleted_at"; };
+  };
+};
+```
+
+Each active row opts one person in. An empty city uses their single current
+People base. The roster file is a JSON object mapping source keys to People
+IDs. The service re-reads it and skips arrival reminders if it cannot load
+the roster. A confirmed entry sends once per city visit, independently of
+hangout cadence. The hub credential needs read access to the five arrival
+columns in the binding.
+
+The APNs key is a Circle-only
 .p8 key (stored as base64 or PEM). Then, in the iPhone app: Connection, enter the
 alerts server address, and tap "Send nearby alerts to this phone".
 `circle-push test ...` (same flags) sends a labeled test push.

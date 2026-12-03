@@ -70,8 +70,16 @@ in
       description = ''
         Your table and column names: `people` (id, name, deleted, optional hangoutCadence) names
         the friends in alerts; with `locations` (current bases) and `hangouts` (logged days) and a
-        cadence column it also sends same-city hangout reminders.
+        cadence column it also sends same-city hangout reminders. Optional
+        `arrivalReminders` (id, person, city, country, deleted) uses current bases
+        and `findMyRosterFile` for saved-city arrival alerts.
       '';
+    };
+
+    findMyRosterFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Path to a JSON object whose values are the current Find My People IDs. Required for saved-city arrival reminders.";
     };
 
     allowedLogins = lib.mkOption {
@@ -140,6 +148,7 @@ in
         "--interval" (toString cfg.interval)
       ] ++ lib.concatMap (login: [ "--allowed-login" login ]) cfg.allowedLogins
         ++ lib.optionals cfg.allowTailnetOwner [ "--allow-tailnet-owner" "--tailscale" "${config.services.tailscale.package}/bin/tailscale" ]
+        ++ lib.optionals (cfg.findMyRosterFile != null) [ "--find-my-roster" cfg.findMyRosterFile ]
         ++ lib.optional cfg.hideNames "--hide-names";
       KeepAlive = true;
       RunAtLoad = true;

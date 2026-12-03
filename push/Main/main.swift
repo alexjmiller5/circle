@@ -16,6 +16,7 @@ Required: --hub URL --hub-token-cmd CMD --apns-key-cmd CMD --team-id ID --key-id
           optional locations {id,person,city,country,end,deleted} and hangouts {id,date,people,deleted} for hangout reminders)
 Optional: --state-dir DIR (default ~/Library/Application Support/circle-push) --listen-port N (default 8787)
           --allowed-login LOGIN (repeatable; tailnet users who may register a phone) --interval SECONDS (default 120)
+          --find-my-roster FILE (current JSON map from source keys to People IDs, for arrival reminders)
           --hide-names (lock-screen privacy: no names or places in alerts)
           --allow-tailnet-owner (also accept this machine's tailnet owner; --tailscale PATH, default tailscale)
 Secrets arrive only through the commands' stdout (the APNs key as its .p8 text or base64 of it).
@@ -160,7 +161,14 @@ do {
     try bindings.validate()
 } catch { FileHandle.standardError.write(Data("--bindings is not a valid bindings file\n".utf8)); exit(64) }
 let evaluator = NearbyEvaluator(hub: hub, checksStream: option("--checks-stream"), locationStream: option("--location-stream"),
-                                bindings: bindings, geocode: { await geocoder.place($0, $1) })
+                                bindings: bindings, geocode: { await geocoder.place($0, $1) },
+                                findMyIDs: {
+    guard let path = options["--find-my-roster"]?.last,
+          let bytes = try? Data(contentsOf: URL(fileURLWithPath: path)), bytes.count <= 65_536,
+          let roster = try? JSONDecoder().decode([String: String].self, from: bytes),
+          !roster.isEmpty, roster.values.allSatisfy({ !$0.isEmpty }) else { return nil }
+    return Set(roster.values)
+})
 let stateFile = stateDirectory.appendingPathComponent("state.json")
 let interval = Double(options["--interval"]?.last ?? "120") ?? 120
 
@@ -178,10 +186,14 @@ func evaluateForever() async -> Never {
                 let text = HangoutNudges.notification(nudge, hideNames: settings.hideNames, now: Date(), calendar: .current)
                 results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
             }
+            for arrival in step.arrivals {
+                let text = arrival.notification(hideNames: settings.hideNames)
+                results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
+            }
             try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try JSONEncoder().encode(state).write(to: stateFile, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stateFile.path)
-            log(["alerts": step.alerts.count, "hangouts": step.nudges.count, "push": results, "devices": registry.load().count])
+            log(["alerts": step.alerts.count, "hangouts": step.nudges.count, "arrivals": step.arrivals.count, "push": results, "devices": registry.load().count])
         } catch {
             log(["error": "\(error)"])
         }

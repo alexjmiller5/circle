@@ -62,6 +62,14 @@ Its `--bindings` JSON names the user's tables (people with optional
 hangout reminders (`Hangouts.swift`: every 30 min, 10:00-20:00, cadence passed
 since the newest logged hangout, single current base equal to your city, once
 per cadence period; state `hangoutReminded` is optional so older state files load).
+The optional `arrivalReminders` projection (id, person, city, country, deleted)
+provides a separate opt-in list. A null city uses a single current People base;
+an explicit city and optional country override the reminder destination only.
+`--find-my-roster` supplies the current Find My IDs and excludes them from this
+path. Missing or unreadable roster input suppresses arrival reminders.
+Two distinct fresh own-location fixes five minutes apart confirm a city visit.
+The confirmed city persists across restarts, and only a confirmed different city
+rearms the visit. Arrival text describes saved bases and respects name hiding.
 
 Writes from the app (profile `circle-editor-v1`): the person's `hangoutCadence`
 through a revision-checked `tables:patch` (needs `updated`/`hub` beside it) and

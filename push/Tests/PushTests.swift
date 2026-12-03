@@ -125,6 +125,7 @@ private actor Hub: CircleHTTPClient {
             let all: [[String: Any]] = switch table {
             case "contacts": [["id": "p1", "label": "Person 1", "every": "monthly", "deleted_at": NSNull()]]
             case "bases": [["id": "b1", "who": "p1", "city": "City A, State A", "country": NSNull(), "until": NSNull(), "deleted_at": NSNull()]]
+            case "arrivals": [["id": "r1", "who": "p1", "city": "City B", "country": "Country", "deleted_at": NSNull()]]
             default: [["id": "h1", "day": "2026-08-01", "who": "[\"p1\"]", "deleted_at": NSNull()]]
             }
             let rows = all.map { row in row.filter { columns.contains($0.key) } }
@@ -206,4 +207,27 @@ private func check(_ id: String, at: Double, city: String = "City A") -> String 
     #expect(try await evaluator.step(&state, now: noon.addingTimeInterval(3_600)).nudges.isEmpty)
     let restored = try JSONDecoder().decode(PushState.self, from: JSONEncoder().encode(state))
     #expect(restored.hangoutReminded["p1"] == noon)
+}
+
+@Test func evaluatorUsesArrivalOverrideAndKeepsCadenceSeparate() async throws {
+    let hub = Hub()
+    let people = CircleProjectionTable(table: "contacts", fields: ["id": "id", "name": "label", "deleted": "deleted_at", "hangoutCadence": "every"])
+    let locations = CircleProjectionTable(table: "bases", fields: ["id": "id", "person": "who", "city": "city", "country": "country", "end": "until", "deleted": "deleted_at"])
+    let hangouts = CircleProjectionTable(table: "hangouts", fields: ["id": "id", "date": "day", "people": "who", "deleted": "deleted_at"])
+    let arrivals = CircleProjectionTable(table: "arrivals", fields: ["id": "id", "person": "who", "city": "city", "country": "country", "deleted": "deleted_at"])
+    let bindings = PushBindings(people: people, locations: locations, hangouts: hangouts, arrivalReminders: arrivals)
+    try bindings.validate()
+    #expect(bindings.scopes.contains("tables:read:arrivals:city"))
+    let evaluator = NearbyEvaluator(hub: hub, checksStream: "checks", locationStream: "fixes", bindings: bindings,
+                                    geocode: { _, _ in CurrentPlace(city: "City B", district: nil, region: nil, country: "Country", countryCode: "CC") },
+                                    findMyIDs: { ["other"] })
+    var state = PushState()
+    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000000}"#)
+    let first = try await evaluator.step(&state, now: Date(timeIntervalSince1970: 1_800_000_030))
+    #expect(first.arrivals.isEmpty)
+    #expect(first.nudges.isEmpty)
+    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000300}"#)
+    let second = try await evaluator.step(&state, now: Date(timeIntervalSince1970: 1_800_000_330))
+    #expect(second.arrivals.map(\.id) == ["p1"])
+    #expect(second.nudges.isEmpty)
 }
