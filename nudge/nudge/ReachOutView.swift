@@ -4,6 +4,7 @@ enum ReachOutScope: String, CaseIterable { case tracked = "Tracked", all = "All 
 
 struct ReachOutTab: View {
     let graph: SocialGraph
+    let fetchedAt: Date?
     @Environment(ReachOutModel.self) private var model
     @State private var scope: ReachOutScope?
     @State private var selected: GraphPerson?
@@ -23,7 +24,7 @@ struct ReachOutTab: View {
         let rows = people.map { ($0, model.assessment($0.id, now: now)) }
         NavigationStack {
             List {
-                Section { ReachOutCoverageSummary() }
+                Section { ReachOutCoverageSummary(fetchedAt: fetchedAt) }
                 Section {
                     Picker("Show", selection: Binding(get: { effectiveScope }, set: { scope = $0 })) {
                         ForEach(ReachOutScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -70,13 +71,15 @@ struct ReachOutTab: View {
 }
 
 struct ReachOutCoverageSummary: View {
+    let fetchedAt: Date?
     @Environment(ReachOutModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let history = model.history {
                 if let refreshed = history.refreshedAt {
-                    Text("History refreshed \(refreshed.formatted(date: .abbreviated, time: .shortened))").font(.subheadline)
+                    Text("Latest history summary \(refreshed.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.subheadline).accessibilityIdentifier("history-summary-updated")
                 } else {
                     Text("No direct conversations in the connected history yet.").font(.subheadline)
                 }
@@ -92,6 +95,10 @@ struct ReachOutCoverageSummary: View {
                 if history.sources.isEmpty { Text("Import coverage is unknown.").font(.caption).foregroundStyle(.secondary) }
             } else {
                 Text("Contact history is not connected. Groups show Unknown, never \u{201C}never contacted\u{201D}.").font(.subheadline)
+            }
+            if let fetchedAt {
+                Text("App fetched \(fetchedAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("history-app-fetched")
             }
             if let failure = model.historyFailure { Text(failure).font(.caption).foregroundStyle(.red) }
             Text(model.isPreview ? "Synthetic preview history." : "Missing or partial coverage means unknown, not never contacted.")

@@ -6,8 +6,8 @@ nodes, a floating search/focus bar, details beside it when wide (760 pt+) or in
 a half-height sheet otherwise, and one bottom-right menu per tab (layout,
 grouping and display options, then Refresh and Connection). It supports focus
 history, group selection, base/current city distinctions, finger-tracking pan
-with momentum, zoom, pointer-only node dragging (macOS) and saved display
-preferences. Circle-local tracking and per-person reach-out settings persist
+with momentum, zoom down to 1%, Fit graph for the full layout, pointer-only
+node dragging (macOS) and saved display preferences. Circle-local tracking and per-person reach-out settings persist
 by profile. Normal launch offers native read-only People enrollment; `--preview-graph`
 explicitly opens synthetic data, including synthetic contact history.
 The Reach out tab reads the service's maintained communication summaries and
@@ -20,8 +20,8 @@ shown but resets only when enabled per person. Groups: Due now (elapsed past
 cadence), Not contacted in 1 month, Not contacted in 3 weeks, History unknown,
 Snoozed, In touch, each row with its reason. Missing history or no qualifying
 event in coverage is Unknown, never "never contacted"; partial import coverage
-and the newest refresh are shown. Message, Call, WhatsApp and FaceTime open
-the app's own scheme with fallbacks (macOS `imessage:` then `sms:`, `tel:`
+and separate latest history summary and app fetch times are shown. Message,
+Call, WhatsApp and FaceTime open the app's own scheme with fallbacks (macOS `imessage:` then `sms:`, `tel:`
 then `facetime-audio:`; WhatsApp `whatsapp://` then `https://wa.me/`); the
 number or email is read from this device's Contacts at tap time (confirmed
 address-book link first, else a name match with a chooser), never stored.

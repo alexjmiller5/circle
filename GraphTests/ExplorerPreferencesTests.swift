@@ -31,7 +31,7 @@ import Testing
     camera.setZoom(100)
     #expect(camera.zoom == 3)
     camera.setZoom(0)
-    #expect(camera.zoom == 0.25)
+    #expect(camera.zoom == 0.01)
     camera.center(on: [])
     #expect(camera.center.x.isFinite)
 }
@@ -44,4 +44,23 @@ import Testing
     #expect(camera.showsName(selected: true))
     camera.setZoom(1)
     #expect(camera.showsName(selected: false))
+}
+
+@Test func cameraFitsLargeGraphWithinViewportAndKeepsFocusReadable() {
+    let corners = [GraphPoint(x: -2000, y: -1200), GraphPoint(x: 2000, y: 1200)]
+    var camera = GraphCamera()
+    camera.fit(on: corners, width: 400, height: 300, padding: 40)
+    #expect(camera.center == .zero)
+    #expect(camera.zoom == 0.08)
+    #expect(camera.screen(corners[0], width: 400, height: 300).x == 40)
+    #expect(camera.screen(corners[1], width: 400, height: 300).x == 360)
+    #expect(camera.showsName(selected: true))
+    #expect(!camera.showsName(selected: false))
+    let fitted = camera
+    camera.fit(on: [], width: 400, height: 300, padding: 40)
+    camera.fit(on: corners, width: 60, height: 300, padding: 40)
+    #expect(camera == fitted)
+    camera.fit(on: [GraphPoint(x: 9, y: 12)], width: 400, height: 300, padding: 40)
+    #expect(camera.center == GraphPoint(x: 9, y: 12))
+    #expect(camera.zoom == 1)
 }

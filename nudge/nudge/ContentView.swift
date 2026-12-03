@@ -18,7 +18,7 @@ struct PreviewCircleView: View {
         CircleTabs(explorer: ExplorerView(graph: PreviewGraph.graph),
                    map: PeopleMapView(graph: PreviewGraph.graph, locator: CirclePlaceLocator(cache: nil, geocoder: CircleSystemGeocoder()),
                                       photos: PreviewGraph.photos, isPreview: true),
-                   reachOut: ReachOutTab(graph: PreviewGraph.graph),
+                   reachOut: ReachOutTab(graph: PreviewGraph.graph, fetchedAt: PreviewGraph.history.refreshedAt?.addingTimeInterval(3600)),
                    tab: $tab)
             .environment(reachOut)
             .environment(avatars)

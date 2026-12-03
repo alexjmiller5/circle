@@ -28,7 +28,7 @@ struct ConnectedCircleView: View {
                 if let reachOut, reachOut.profile == connection.preferenceKey, let avatars {
                     CircleTabs(explorer: ExplorerView(graph: graph, profile: connection.preferenceKey),
                                map: PeopleMapView(graph: graph, locator: Self.locator(connection), photos: avatars.loader, isPreview: false),
-                               reachOut: ReachOutTab(graph: graph),
+                               reachOut: ReachOutTab(graph: graph, fetchedAt: model.refreshedAt),
                                tab: $tab)
                         .id("\(model.refreshedAt?.timeIntervalSince1970 ?? 0):\(graph.selfID ?? "")")
                         .environment(reachOut)

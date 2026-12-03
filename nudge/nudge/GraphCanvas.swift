@@ -46,22 +46,31 @@ struct GraphCanvas<Accessory: View>: View {
                 .clipped().contentShape(Rectangle())
                 .gesture(pan(size))
                 .simultaneousGesture(magnify)
+                .overlay(alignment: .bottomTrailing) {
+                    VStack(spacing: 10) {
+                        VStack(spacing: 0) {
+                            Button { zoom(1.2) } label: { Image(systemName: "plus").frame(width: 44, height: 38).contentShape(Rectangle()) }
+                                .accessibilityLabel("Zoom in")
+                            Text(camera.zoom, format: .percent.precision(.fractionLength(0)))
+                                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).accessibilityIdentifier("graph-zoom")
+                            Button { zoom(1 / 1.2) } label: { Image(systemName: "minus").frame(width: 44, height: 38).contentShape(Rectangle()) }
+                                .accessibilityLabel("Zoom out")
+                            Button {
+                                settle()
+                                withAnimation(animation) {
+                                    camera.fit(on: Array(points.values), width: size.width, height: size.height, padding: 48)
+                                }
+                            } label: {
+                                Text("Fit").font(.caption.weight(.semibold)).frame(width: 44, height: 38).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Fit graph")
+                        }
+                        .buttonStyle(.plain).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+                        accessory
+                    }.padding(12)
+                }
         }
         .background(GraphTheme.field)
-        .overlay(alignment: .bottomTrailing) {
-            VStack(spacing: 10) {
-                VStack(spacing: 0) {
-                    Button { zoom(1.2) } label: { Image(systemName: "plus").frame(width: 44, height: 38).contentShape(Rectangle()) }
-                        .accessibilityLabel("Zoom in")
-                    Text(camera.zoom, format: .percent.precision(.fractionLength(0)))
-                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).accessibilityIdentifier("graph-zoom")
-                    Button { zoom(1 / 1.2) } label: { Image(systemName: "minus").frame(width: 44, height: 38).contentShape(Rectangle()) }
-                        .accessibilityLabel("Zoom out")
-                }
-                .buttonStyle(.plain).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                accessory
-            }.padding(12)
-        }
         .onAppear { center() }
         .onChange(of: centerRequest) { _, _ in settle(); withAnimation(animation) { center() } }
         .onChange(of: state.focus) { _, _ in settle(); withAnimation(animation) { center() } }

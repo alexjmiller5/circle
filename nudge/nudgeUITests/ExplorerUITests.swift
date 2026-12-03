@@ -151,13 +151,31 @@ final class ExplorerUITests: XCTestCase {
     }
 
     @MainActor
+    func testReachOutShowsSeparateSummaryAndAppFetchTimes() {
+        let app = testApp()
+        app.launchArguments = ["--preview-graph", "--reset-explorer-preferences", "--reduce-motion"]
+        app.launch()
+        openReachOutTab(app)
+        let partial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'WhatsApp messages: partial'")).firstMatch
+        XCTAssertTrue(partial.waitForExistence(timeout: 5))
+        let summary = app.staticTexts["history-summary-updated"]
+        let fetched = app.staticTexts["history-app-fetched"]
+        XCTAssertTrue(summary.exists)
+        XCTAssertTrue(fetched.exists)
+        XCTAssertTrue(summary.displayedText.hasPrefix("Latest history summary "))
+        XCTAssertTrue(fetched.displayedText.hasPrefix("App fetched "))
+        XCTAssertNotEqual(summary.displayedText.dropFirst("Latest history summary ".count),
+                          fetched.displayedText.dropFirst("App fetched ".count))
+    }
+
+    @MainActor
     func testReachOutGroupsExplainReasonsAndSettingsPersist() {
         let app = testApp()
         app.launchArguments = ["--preview-graph", "--reset-explorer-preferences", "--reduce-motion"]
         app.launch()
         openReachOutTab(app)
         XCTAssertTrue(app.staticTexts["reachout-group-due"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'History refreshed'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["history-summary-updated"].exists)
         let person = app.buttons["reachout-person-01"]
         XCTAssertTrue(person.waitForExistence(timeout: 5))
         XCTAssertTrue(person.label.contains("since your last sent message"), person.label)
@@ -212,6 +230,19 @@ final class ExplorerUITests: XCTestCase {
         }
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Readable overview"; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    @MainActor
+    func testFitGraphKeepsTheCurrentFocus() {
+        let app = testApp()
+        app.launchArguments = ["--preview-graph", "--reset-explorer-preferences", "--reduce-motion"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Fit graph"].waitForExistence(timeout: 10))
+        app.buttons["Zoom in"].clickOrTap()
+        XCTAssertEqual(app.staticTexts["graph-zoom"].displayedText, "120%")
+        app.buttons["Fit graph"].clickOrTap()
+        XCTAssertNotEqual(app.staticTexts["graph-zoom"].displayedText, "120%")
+        XCTAssertTrue(app.staticTexts["Focus: You"].exists)
     }
 
     @MainActor

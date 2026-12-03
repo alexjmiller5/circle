@@ -36,16 +36,28 @@ struct GraphCamera: Equatable {
     private(set) var zoom = 1.0
 
     mutating func center(on points: [GraphPoint]) {
-        guard let first = points.first else { return }
+        if let bounds = bounds(of: points) { center = bounds.center }
+    }
+
+    mutating func fit(on points: [GraphPoint], width: Double, height: Double, padding: Double) {
+        let usableWidth = width - 2 * padding
+        let usableHeight = height - 2 * padding
+        guard usableWidth > 0, usableHeight > 0, let bounds = bounds(of: points) else { return }
+        center = bounds.center
+        setZoom(min(1, usableWidth / max(1, bounds.width), usableHeight / max(1, bounds.height)))
+    }
+
+    private func bounds(of points: [GraphPoint]) -> (center: GraphPoint, width: Double, height: Double)? {
+        guard let first = points.first else { return nil }
         var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
         for point in points {
             minX = min(minX, point.x); maxX = max(maxX, point.x)
             minY = min(minY, point.y); maxY = max(maxY, point.y)
         }
-        center = GraphPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
+        return (GraphPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2), maxX - minX, maxY - minY)
     }
 
-    mutating func setZoom(_ value: Double) { zoom = min(3, max(0.25, value)) }
+    mutating func setZoom(_ value: Double) { zoom = min(3, max(0.01, value)) }
     func showsName(selected: Bool, magnification: Double = 1) -> Bool {
         selected || zoom * magnification >= 0.75
     }
