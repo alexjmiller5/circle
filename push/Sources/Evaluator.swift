@@ -78,6 +78,17 @@ public struct NearbyEvaluator: Sendable {
         self.bindings = bindings; self.geocode = geocode; self.calendar = calendar; self.findMyIDs = findMyIDs
     }
 
+    /// Save the visit before sending so a restart cannot replay a push APNs may have accepted.
+    public func evaluateAndDeliver(_ state: inout PushState, now: Date,
+                                   persist: (PushState) throws -> Void,
+                                   deliver: (PushStep) async -> Void) async throws {
+        var nextState = state
+        let pending = try await step(&nextState, now: now)
+        try persist(nextState)
+        state = nextState
+        await deliver(pending)
+    }
+
     public func step(_ state: inout PushState, now: Date) async throws -> PushStep {
         let reader = CircleStreamReader(client: hub)
         var checks: [FriendCityCheck] = [], cursor = state.cursor

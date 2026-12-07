@@ -231,3 +231,41 @@ private func check(_ id: String, at: Double, city: String = "City A") -> String 
     #expect(second.arrivals.map(\.id) == ["p1"])
     #expect(second.nudges.isEmpty)
 }
+
+@Test func arrivalDeliveryWaitsForSavedStateAndDoesNotReplayAfterRestart() async throws {
+    let hub = Hub()
+    let people = CircleProjectionTable(table: "contacts", fields: ["id": "id", "name": "label", "deleted": "deleted_at"])
+    let locations = CircleProjectionTable(table: "bases", fields: ["id": "id", "person": "who", "city": "city", "country": "country", "end": "until", "deleted": "deleted_at"])
+    let arrivals = CircleProjectionTable(table: "arrivals", fields: ["id": "id", "person": "who", "city": "city", "country": "country", "deleted": "deleted_at"])
+    let evaluator = NearbyEvaluator(hub: hub, checksStream: "checks", locationStream: "fixes",
+                                    bindings: PushBindings(people: people, locations: locations, arrivalReminders: arrivals),
+                                    geocode: { _, _ in CurrentPlace(city: "City B", district: nil, region: nil, country: "Country", countryCode: "CC") },
+                                    findMyIDs: { ["other"] })
+    let firstFix = Date(timeIntervalSince1970: 1_800_000_000)
+    let confirmation = firstFix.addingTimeInterval(300)
+    var state = PushState()
+    var saved = Data()
+    var delivered: [String] = []
+    func save(_ state: PushState) throws { saved = try JSONEncoder().encode(state) }
+    func deliver(_ step: PushStep) { delivered.append(contentsOf: step.arrivals.map(\.id)) }
+
+    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000000}"#)
+    try await evaluator.evaluateAndDeliver(&state, now: firstFix, persist: save, deliver: deliver)
+    #expect(delivered.isEmpty)
+
+    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000300}"#)
+    await #expect(throws: CocoaError.self) {
+        try await evaluator.evaluateAndDeliver(&state, now: confirmation, persist: { _ in
+            throw CocoaError(.fileWriteOutOfSpace)
+        }, deliver: deliver)
+    }
+    #expect(delivered.isEmpty)
+    try await evaluator.evaluateAndDeliver(&state, now: confirmation, persist: save, deliver: deliver)
+    #expect(delivered == ["p1"])
+
+    // An immediate restart after APNs accepts the push loads the confirmed visit.
+    state = try JSONDecoder().decode(PushState.self, from: saved)
+    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000600}"#)
+    try await evaluator.evaluateAndDeliver(&state, now: confirmation.addingTimeInterval(300), persist: save, deliver: deliver)
+    #expect(delivered == ["p1"])
+}

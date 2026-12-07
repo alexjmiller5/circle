@@ -176,24 +176,26 @@ func evaluateForever() async -> Never {
     var state = (try? Data(contentsOf: stateFile)).flatMap { try? JSONDecoder().decode(PushState.self, from: $0) } ?? PushState()
     while true {
         do {
-            let step = try await evaluator.step(&state, now: Date())
-            var results: [String: Int] = [:]
-            for (alert, name) in step.alerts {
-                let text = NearbyAlerts.notification(alert, name: name, settings: settings)
-                results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
-            }
-            for nudge in step.nudges {
-                let text = HangoutNudges.notification(nudge, hideNames: settings.hideNames, now: Date(), calendar: .current)
-                results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
-            }
-            for arrival in step.arrivals {
-                let text = arrival.notification(hideNames: settings.hideNames)
-                results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
-            }
-            try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try JSONEncoder().encode(state).write(to: stateFile, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stateFile.path)
-            log(["alerts": step.alerts.count, "hangouts": step.nudges.count, "arrivals": step.arrivals.count, "push": results, "devices": registry.load().count])
+            try await evaluator.evaluateAndDeliver(&state, now: Date(), persist: { nextState in
+                try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                try JSONEncoder().encode(nextState).write(to: stateFile, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stateFile.path)
+            }, deliver: { step in
+                var results: [String: Int] = [:]
+                for (alert, name) in step.alerts {
+                    let text = NearbyAlerts.notification(alert, name: name, settings: settings)
+                    results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
+                }
+                for nudge in step.nudges {
+                    let text = HangoutNudges.notification(nudge, hideNames: settings.hideNames, now: Date(), calendar: .current)
+                    results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
+                }
+                for arrival in step.arrivals {
+                    let text = arrival.notification(hideNames: settings.hideNames)
+                    results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
+                }
+                log(["alerts": step.alerts.count, "hangouts": step.nudges.count, "arrivals": step.arrivals.count, "push": results, "devices": registry.load().count])
+            })
         } catch {
             log(["error": "\(error)"])
         }
