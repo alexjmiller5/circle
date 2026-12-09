@@ -83,11 +83,13 @@ it ("insufficient scope"); creates on `hangouts` are unaffected.
 The Map tab pins each person with exactly one current base (city-level,
 geocoded on device) with their photo; one pin per city, merged with nearby
 cities while they would overlap on screen (Mercator distance at the settled
-camera), and a multi-person pin opens a photo chooser. It filters by circle,
-lists circles as met-where groups and opens a person sheet: circles, base history, hometown (Unknown: no granted
-column carries it), presence (Unknown until the collector feed is connected)
-and the newest photo per platform, followed by the person's reach-out
-sections. Current presence is not implemented. Never imply preview data is live.
+camera), and a multi-person pin opens a photo chooser. The shared bottom-right
+menu shows or hides Map Details. The panel starts closed and opens below the
+map on narrow screens or beside it on wide screens. The panel filters pins by
+circle, lists met-where groups and opens person details: circles, base history,
+hometown (Unknown: no granted column carries it), presence (Unknown until the
+collector feed is connected) and the newest photo per platform, followed by
+the person's reach-out sections. Current presence is not implemented. Never imply preview data is live.
 
 ## Build and verification
 

@@ -332,12 +332,27 @@ final class ExplorerUITests: XCTestCase {
         #if os(macOS)
         let mapTab = app.radioButtons["Map"]
         #else
-        let mapTab = app.tabBars.buttons["Map"]
+        let mapTab = app.buttons.matching(NSPredicate(format: "label == %@", "Map")).firstMatch
         #endif
         XCTAssertTrue(mapTab.waitForExistence(timeout: 10))
         mapTab.clickOrTap()
+        XCTAssertFalse(app.staticTexts["Met where"].exists)
+        let collapsed = XCTAttachment(screenshot: app.screenshot())
+        collapsed.name = "Map details hidden"
+        collapsed.lifetime = .keepAlways
+        add(collapsed)
+        choose("Show Map Details", in: app)
         XCTAssertTrue(app.staticTexts["Met where"].waitForExistence(timeout: 5))
+        let expanded = XCTAttachment(screenshot: app.screenshot())
+        expanded.name = "Map details shown"
+        expanded.lifetime = .keepAlways
+        add(expanded)
         app.buttons["map-circle-Circle 1"].clickOrTap()
+        XCTAssertTrue(app.staticTexts["People in Circle 1"].waitForExistence(timeout: 5))
+        choose("Hide Map Details", in: app)
+        XCTAssertFalse(app.staticTexts["People in Circle 1"].exists)
+        XCTAssertEqual(menu(app).value as? String, "Circle 1")
+        choose("Show Map Details", in: app)
         XCTAssertTrue(app.staticTexts["People in Circle 1"].waitForExistence(timeout: 5))
         app.buttons["map-person-person-01"].clickOrTap()
         XCTAssertTrue(app.staticTexts["Base history"].waitForExistence(timeout: 5))
@@ -355,7 +370,7 @@ final class ExplorerUITests: XCTestCase {
         #if os(macOS)
         let mapTab = app.radioButtons["Map"]
         #else
-        let mapTab = app.tabBars.buttons["Map"]
+        let mapTab = app.buttons.matching(NSPredicate(format: "label == %@", "Map")).firstMatch
         #endif
         XCTAssertTrue(mapTab.waitForExistence(timeout: 10))
         mapTab.clickOrTap()

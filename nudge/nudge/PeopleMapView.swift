@@ -12,6 +12,7 @@ struct PeopleMapView: View {
     @State private var unlocated = 0
     @State private var circle: String?
     @State private var sheet: MapSheet?
+    @State private var showsMapDetails = false
     @State private var camera: MapCameraPosition = .automatic
     /// Longitude degrees per screen point once the camera settles; drives city merging.
     @State private var degreesPerPoint: Double?
@@ -26,17 +27,28 @@ struct PeopleMapView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if geometry.size.width >= 760 {
-                HStack(spacing: 0) {
-                    map
-                    Divider()
-                    ScrollView { panel }.frame(width: 320)
+            let wide = geometry.size.width >= 760
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                map.overlay(alignment: .bottomTrailing) {
+                    CircleMenuButton(value: circle ?? "All circles") {
+                        if showsMapDetails {
+                            Button("Hide Map Details", systemImage: "rectangle.compress.vertical") {
+                                showsMapDetails = false
+                            }
+                        } else {
+                            Button("Show Map Details", systemImage: "list.bullet") {
+                                showsMapDetails = true
+                            }
+                        }
+                    }
+                    .padding(12)
                 }
-            } else {
-                VStack(spacing: 0) {
-                    map.frame(height: max(280, geometry.size.height * 0.5))
+                if showsMapDetails {
                     Divider()
                     ScrollView { panel }
+                        .frame(width: wide ? 320 : nil)
+                        .frame(maxHeight: wide ? .infinity : geometry.size.height * 0.5)
                 }
             }
         }

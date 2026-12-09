@@ -37,12 +37,12 @@ struct CircleTabs<Explorer: View, PeopleMap: View, ReachOut: View>: View {
     var body: some View {
         TabView(selection: $tab) {
             explorer.tabItem { Label("Explorer", systemImage: "circle.hexagongrid") }.tag("explorer")
-            map.overlay(alignment: .bottomTrailing) { appMenu }.tabItem { Label("Map", systemImage: "map") }.tag("map")
+            map.tabItem { Label("Map", systemImage: "map") }.tag("map")
             reachOut.overlay(alignment: .bottomTrailing) { appMenu }.tabItem { Label("Reach out", systemImage: "bubble.left.and.bubble.right") }.tag("reachout")
         }
     }
 
-    /// The explorer adds its graph options to the same menu; other tabs carry only the app's.
+    /// Reach Out currently has only app-wide actions.
     @ViewBuilder private var appMenu: some View {
         if app != nil { CircleMenuButton {}.padding(12) }
     }
