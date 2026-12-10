@@ -72,7 +72,7 @@ struct GraphGroup: Identifiable, Equatable, Sendable {
 }
 
 enum GraphLayout: String, CaseIterable, Sendable { case constellation, pathways, orbits }
-enum GraphGrouping: String, CaseIterable, Sendable { case connections, circles, city }
+enum GraphGrouping: String, CaseIterable, Sendable { case connections, circles, city, family }
 enum LocationMode: String, CaseIterable, Sendable { case base, current }
 enum GraphFocus: Equatable, Sendable { case person(String), group(String) }
 
@@ -87,6 +87,7 @@ struct SocialGraph: Sendable {
         circleMetadata?.definitions.first { Data($0.sourceLabel.utf8) == Data(sourceLabel.utf8) }
     }
     private let adjacency: [String: Set<String>]
+    private let familyAdjacency: [String: Set<String>]
 
     init(people: [GraphPerson], relations: [GraphRelation], selfID: String?, circleMetadata: CircleMetadata? = nil) {
         self.circleMetadata = circleMetadata
@@ -100,7 +101,15 @@ struct SocialGraph: Sendable {
         }
         var edgeMap: [String: GraphEdge] = [:]
         var adjacency: [String: Set<String>] = [:]
+        var familyAdjacency: [String: Set<String>] = [:]
         for relation in self.relations {
+            switch relation.kind {
+            case "father", "mother", "step_father", "fathers_child", "mothers_child", "step_fathers_child":
+                familyAdjacency[relation.personID, default: []].insert(relation.relatedID)
+                familyAdjacency[relation.relatedID, default: []].insert(relation.personID)
+            default:
+                break
+            }
             let kind: GraphEdgeKind = switch relation.kind {
             case "met_through": .metThrough
             case "introduced": .introduced
@@ -117,6 +126,7 @@ struct SocialGraph: Sendable {
         }
         self.edges = edgeMap.values.sorted { $0.id < $1.id }
         self.adjacency = adjacency
+        self.familyAdjacency = familyAdjacency
     }
 
     func neighbors(of id: String) -> Set<String> { adjacency[id] ?? [] }
@@ -128,10 +138,14 @@ struct SocialGraph: Sendable {
 
     func depths(from id: String) -> [String: Int] {
         guard byID[id] != nil else { return [:] }
+        return depths(from: id, in: adjacency)
+    }
+
+    private func depths(from id: String, in adjacency: [String: Set<String>]) -> [String: Int] {
         var depths = [id: 0], queue = [id], index = 0
         while index < queue.count {
             let current = queue[index]; index += 1
-            for neighbor in neighbors(of: current).sorted() where depths[neighbor] == nil {
+            for neighbor in adjacency[current, default: []].sorted() where depths[neighbor] == nil {
                 depths[neighbor] = depths[current, default: 0] + 1
                 queue.append(neighbor)
             }
@@ -157,6 +171,23 @@ struct SocialGraph: Sendable {
                 result.append(GraphGroup(name: person.name, members: ids, id: "component:\(person.id)"))
             }
             return result
+        }
+        if grouping == .family {
+            var remaining = Set(familyAdjacency.keys)
+            var groups: [GraphGroup] = []
+            for person in people where remaining.contains(person.id) {
+                let ids = depths(from: person.id, in: familyAdjacency).keys.sorted()
+                remaining.subtract(ids)
+                let isYourFamily = selfID.map(ids.contains) ?? false
+                let name = isYourFamily ? "Your family" : "\(person.name)’s family"
+                groups.append(GraphGroup(name: name, members: ids,
+                                         id: "family:component:\(person.id)"))
+            }
+            let unlinked = people.filter { familyAdjacency[$0.id] == nil }.map(\.id)
+            if !unlinked.isEmpty {
+                groups.append(GraphGroup(name: "No recorded family links", members: unlinked, id: "family:unlinked"))
+            }
+            return groups
         }
         let circleIDs = (circleMetadata?.definitions ?? []).reduce(into: [Data: String]()) { result, definition in
             // ASCII keys preserve existing registry IDs; other IDs need an exact byte encoding.

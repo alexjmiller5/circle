@@ -222,3 +222,34 @@ private func fixture() -> SocialGraph {
     #expect(graph.members(of: .person("a"), grouping: .circles, location: .base) == ["a"])
     #expect(graph.members(of: .person("missing"), grouping: .circles, location: .base).isEmpty)
 }
+
+@Test func familyGroupingUsesOnlyRecordedParentAndChildLinks() {
+    let graph = SocialGraph(
+        people: ["a", "b", "c", "d", "e", "f", "g"].map {
+            GraphPerson(id: $0, name: $0.uppercased(), circles: ["Family"], baseCity: "Same City")
+        },
+        relations: [
+            GraphRelation(personID: "a", relatedID: "b", kind: "mother"),
+            GraphRelation(personID: "b", relatedID: "a", kind: "mothers_child"),
+            GraphRelation(personID: "c", relatedID: "a", kind: "step_father"),
+            GraphRelation(personID: "a", relatedID: "c", kind: "step_fathers_child"),
+            GraphRelation(personID: "d", relatedID: "e", kind: "father"),
+            GraphRelation(personID: "e", relatedID: "d", kind: "fathers_child"),
+            GraphRelation(personID: "b", relatedID: "d", kind: "partner"),
+            GraphRelation(personID: "d", relatedID: "f", kind: "met_through"),
+            GraphRelation(personID: "f", relatedID: "g", kind: "knows")
+        ],
+        selfID: "b"
+    )
+    let groups = graph.groups(by: .family, location: .base)
+
+    #expect(groups == [
+        GraphGroup(name: "Your family", members: ["a", "b", "c"], id: "family:component:a"),
+        GraphGroup(name: "D’s family", members: ["d", "e"], id: "family:component:d"),
+        GraphGroup(name: "No recorded family links", members: ["f", "g"], id: "family:unlinked")
+    ])
+    #expect(graph.groups(by: .family, location: .current) == groups)
+    #expect(graph.members(of: .group("family:component:a"), grouping: .family, location: .base) == ["a", "b", "c"])
+    #expect(graph.edges.filter { $0.from == "a" && $0.to == "b" }.count == 1)
+    #expect(ExplorerPreferences(values: ["grouping": "family"]).grouping == .family)
+}

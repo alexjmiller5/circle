@@ -184,7 +184,8 @@ keep them in sync with it. Never print signing values or device identifiers.
   stay unknown; local inventory is not proof of complete history.
 
 Keep canonical identity and recorded direction. Shared circles never imply
-friendship. Edges: met_through is the directed arrow; `introduced` (dashed,
+friendship. Explorer’s Family grouping derives connected components from parent,
+child and stepparent edges, retaining unlinked people in their own group. Edges: met_through is the directed arrow; `introduced` (dashed,
 details name the introducer from the optional relations `introducer` field) and
 `knows` (hairline) are undirected, one edge per pair, strongest kind drawn. Base city is not current presence. Unknown is explicit. Views
 cache layout positions; no all-pairs force layout per animation frame. The

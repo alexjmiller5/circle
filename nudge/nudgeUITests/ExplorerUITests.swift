@@ -100,6 +100,18 @@ final class ExplorerUITests: XCTestCase {
         shot.name = "Native explorer"; shot.lifetime = .keepAlways; add(shot)
     }
     @MainActor
+    func testFamilyGroupingCanFocusRecordedRelatives() {
+        let app = testApp()
+        app.launchArguments = ["--preview-graph", "--reset-explorer-preferences"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Synthetic preview"].waitForExistence(timeout: 10))
+        choose("Family", in: app)
+        openDetails(app)
+        app.buttons["group-family:component:person-00"].clickOrTap()
+        XCTAssertTrue(app.staticTexts["Focus: Your family"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testTrackingSurvivesRelaunchAndCanBeRemoved() {
         let app = testApp()
         app.launchArguments = ["--preview-graph", "--reset-explorer-preferences"]
