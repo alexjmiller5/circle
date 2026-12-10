@@ -75,6 +75,24 @@ public struct NearbyAlert: Equatable, Sendable {
     public let locationText: String
     public let ageSeconds: Double
     public let checkedAt: Date
+    public var absenceSeconds: TimeInterval? = nil
+}
+
+public struct NearbyAlertPreferences: Codable, Equatable, Sendable {
+    public static let defaultDays = 7
+    public static let dayRange = 1...365
+    public let enabled: Bool
+    public let minimumDays: Int
+
+    public init(enabled: Bool = true, minimumDays: Int = Self.defaultDays) {
+        self.enabled = enabled
+        self.minimumDays = minimumDays
+    }
+
+    public func permits(_ alert: NearbyAlert) -> Bool {
+        guard enabled, Self.dayRange.contains(minimumDays), let absence = alert.absenceSeconds else { return false }
+        return absence >= Double(minimumDays) * 86_400
+    }
 }
 
 /// Per-profile visit state for everyone with a fresh location (no opt-in or circle gate).
@@ -93,11 +111,11 @@ public struct NearbyWatch: Codable, Sendable {
                 && now.timeIntervalSince(check.checkedAt) <= maxCheckAgeSeconds
             let evidence = NearbyCheck(id: check.checkID, checkedAt: check.checkedAt, relation: NearbyArea.relation(check, to: place),
                                        sourceAgeSeconds: age, available: fresh)
-            guard visits[check.personID, default: NearbyVisit()].observe(evidence, now: now,
-                                                                         freshnessSeconds: maxAgeSeconds + maxCheckAgeSeconds),
+            guard let arrival = visits[check.personID, default: NearbyVisit()].observe(
+                evidence, now: now, freshnessSeconds: maxAgeSeconds + maxCheckAgeSeconds),
                   let age else { return nil }
             return NearbyAlert(personID: check.personID, checkID: check.checkID, locationText: check.locationText,
-                               ageSeconds: age, checkedAt: check.checkedAt)
+                               ageSeconds: age, checkedAt: check.checkedAt, absenceSeconds: arrival.absenceSeconds)
         }
     }
 }

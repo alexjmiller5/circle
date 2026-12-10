@@ -31,8 +31,12 @@ lock-screen name hiding, a Snooze action and no push server; a request id
 names the person and its due or snooze moment, and a ledger keeps a delivered
 reminder from repeating.
 City-only visit logic requires two fresh checks at least five minutes apart
-for arrival and departure, and emits once per confirmed visit. It persists
-per person/profile; unknown or paused readings never prove departure.
+for arrival and departure, and emits one candidate per confirmed visit. It
+persists per person/profile, including the most recent fresh, confirmed
+same-city observation. Unknown or paused readings never prove departure.
+The push service checks the time from that observation to the start of the
+next visit. For a first visit, the earliest fresh observation in a different
+city can start the timer.
 `NearbyAlerts.swift` parses one `findmy_ax` collector record, matches it
 city-only (same city or this device's district, region/country agreeing when
 both show one; no metro or distance inference) and defaults to the measured
@@ -52,7 +56,11 @@ from `tailscale status`; a tagged Mac has no owner, so its tailnet's single huma
 user stands in, and several humans means nobody) and `--allowed-login` users are
 accepted, so no login or email is ever written into config. Secrets
 arrive only through `--hub-token-cmd` / `--apns-key-cmd`. The iOS app's
-Connection sheet has the alerts server field and registration; Release iOS
+Connection sheet has the alerts server, enabled toggle and 1-365 day
+minimum time apart. The server saves them per device token, defaults to
+seven days where no preferences are saved, and preserves preferences from
+registration requests without those fields. These controls apply to the
+Find My city alert. Release iOS
 builds carry `aps-environment` (needs Circle's own Ad Hoc profile with Push,
 never the wildcard). `nix/push-package.nix` builds it with Swift 6 from this
 flake's own nixpkgs; `nix/darwin-module.nix` is `services.circle-push`.

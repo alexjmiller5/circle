@@ -78,10 +78,11 @@ let settings: ReminderSettings = {
     return settings
 }()
 
-/// Pushes to every registered phone and forgets tokens APNs says are gone.
-func push(title: String, body: String) async -> [String: Int] {
+/// Pushes to eligible registered phones and forgets tokens APNs says are gone.
+func push(title: String, body: String, nearbyAlert: NearbyAlert? = nil) async -> [String: Int] {
     var results: [String: Int] = [:]
     for device in registry.load() {
+        if let nearbyAlert, !device.receivesNearbyAlert(nearbyAlert) { continue }
         let result = await sender.send(title: title, body: body, to: device, now: Date())
         switch result {
         case .sent: results["sent", default: 0] += 1
@@ -184,7 +185,7 @@ func evaluateForever() async -> Never {
                 var results: [String: Int] = [:]
                 for (alert, name) in step.alerts {
                     let text = NearbyAlerts.notification(alert, name: name, settings: settings)
-                    results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
+                    results.merge(await push(title: text.title, body: text.body, nearbyAlert: alert), uniquingKeysWith: +)
                 }
                 for nudge in step.nudges {
                     let text = HangoutNudges.notification(nudge, hideNames: settings.hideNames, now: Date(), calendar: .current)

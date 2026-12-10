@@ -236,7 +236,11 @@ columns in the binding.
 
 The APNs key is a Circle-only
 .p8 key (stored as base64 or PEM). Then, in the iPhone app: Connection, enter the
-alerts server address, and tap "Send nearby alerts to this phone".
+alerts server address, choose whether to receive Find My nearby alerts and
+set the minimum time apart in days, then tap **Save nearby alert settings**.
+The default is seven days. Being detected in the same city resets the timer.
+Circle needs an observation to measure the time apart, and will send at most
+one alert per confirmed visit. Preferences apply to this phone.
 `circle-push test ...` (same flags) sends a labeled test push.
 
 ## Call history utility

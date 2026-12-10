@@ -103,3 +103,47 @@ private let home = CurrentPlace(city: "City A", district: "District A", region: 
     let quiet = NearbyAlerts.notification(alert, name: "Person 1", settings: hidden)
     #expect(!quiet.title.contains("Person 1") && !quiet.body.contains("Person 1") && !quiet.body.contains("City A"))
 }
+
+private let absenceCases: [Int] = [518_400, 604_799, 604_800, 864_000]
+
+@Test(arguments: absenceCases)
+func returnUsesLastSameCityObservationAndTheStartOfTheNextVisit(absence: Int) throws {
+    let start = 1_800_000_000.0
+    var watch = NearbyWatch()
+    func observe(_ offset: Double, city: String = "City A") throws -> [NearbyAlert] {
+        let check = try #require(FriendCityCheck.parse(record(city: city, check: "check-\(offset)", at: start + offset)))
+        return watch.observe([check], place: home, now: check.checkedAt)
+    }
+
+    _ = try observe(0)
+    let first = try #require(try observe(300).first)
+    #expect(first.absenceSeconds == nil)
+    #expect(!NearbyAlertPreferences().permits(first))
+    _ = try observe(600)
+    _ = try observe(900, city: "City B")
+    _ = try observe(1200, city: "City B")
+    watch = try JSONDecoder().decode(NearbyWatch.self, from: JSONEncoder().encode(watch))
+
+    #expect(try observe(600 + Double(absence)).isEmpty)
+    let arrival = try #require(try observe(900 + Double(absence)).first)
+    #expect(arrival.absenceSeconds == Double(absence))
+    #expect(NearbyAlertPreferences().permits(arrival) == (absence >= 7 * 86_400))
+    #expect(NearbyAlertPreferences(minimumDays: 10).permits(arrival) == (absence >= 10 * 86_400))
+    #expect(!NearbyAlertPreferences(enabled: false).permits(arrival))
+}
+
+@Test func freshAwayEvidenceCanStartTheTimerBeforeAFirstVisit() throws {
+    let start = 1_800_000_000.0
+    let week = 7 * 86_400.0
+    var watch = NearbyWatch()
+    func observe(_ offset: Double, city: String, paused: Bool = false) throws -> [NearbyAlert] {
+        let check = try #require(FriendCityCheck.parse(record(city: city, paused: paused, check: "check-\(offset)", at: start + offset)))
+        return watch.observe([check], place: home, now: check.checkedAt)
+    }
+    _ = try observe(0, city: "City B")
+    _ = try observe(week - 600, city: "City A", paused: true)
+    _ = try observe(week, city: "City A")
+    let arrival = try #require(try observe(week + 300, city: "City A").first)
+    #expect(arrival.absenceSeconds == week)
+    #expect(NearbyAlertPreferences().permits(arrival))
+}

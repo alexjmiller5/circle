@@ -269,3 +269,30 @@ private func check(_ id: String, at: Double, city: String = "City A") -> String 
     try await evaluator.evaluateAndDeliver(&state, now: confirmation.addingTimeInterval(300), persist: save, deliver: deliver)
     #expect(delivered == ["p1"])
 }
+
+@Test func registrationPersistsPreferencesAndOldClientsCannotOverwriteThem() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let registry = DeviceRegistry(file: directory.appendingPathComponent("devices.json"))
+    let token = String(repeating: "ab", count: 32)
+    func register(_ fields: String) -> (status: Int, device: PushDevice?) {
+        let body = "{\"token\":\"\(token)\",\"environment\":\"production\"\(fields)}"
+        let head = "POST /devices HTTP/1.1\r\nContent-Length: \(body.utf8.count)\r\nTailscale-User-Login: owner@example.com\r\n\r\n"
+        return DeviceRegistration.handle(Data((head + body).utf8), allowedLogins: ["owner@example.com"])
+    }
+
+    let old = try #require(register("").device)
+    try registry.upsert(old)
+    #expect(registry.load().first?.nearbyAlerts == nil)
+    let updated = try #require(register(#","nearbyAlerts":{"enabled":false,"minimumDays":14}"#).device)
+    try registry.upsert(updated)
+    try registry.upsert(old)
+    #expect(registry.load().first?.nearbyAlerts == NearbyAlertPreferences(enabled: false, minimumDays: 14))
+    for fields in [#","nearbyAlerts":{"enabled":false,"minimumDays":0}"#,
+                   #","nearbyAlerts":{"enabled":true,"minimumDays":366}"#,
+                   #","nearbyAlerts":{"enabled":true,"minimumDays":true}"#,
+                   #","nearbyAlerts":{"enabled":true}"#,
+                   #","nearbyAlerts":null"#] {
+        #expect(register(fields).status == 400)
+    }
+}

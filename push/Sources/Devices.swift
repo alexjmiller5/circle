@@ -1,12 +1,20 @@
+import CircleGraph
 import Foundation
 
 public struct PushDevice: Codable, Equatable, Sendable {
     public let token: String
     public let environment: APNsEnvironment
     public var registeredAt: Date
+    public var nearbyAlerts: NearbyAlertPreferences?
 
-    public init(token: String, environment: APNsEnvironment, registeredAt: Date) {
+    public init(token: String, environment: APNsEnvironment, registeredAt: Date,
+                nearbyAlerts: NearbyAlertPreferences? = nil) {
         self.token = token; self.environment = environment; self.registeredAt = registeredAt
+        self.nearbyAlerts = nearbyAlerts
+    }
+
+    public func receivesNearbyAlert(_ alert: NearbyAlert) -> Bool {
+        (nearbyAlerts ?? NearbyAlertPreferences()).permits(alert)
     }
 
     /// APNs device tokens are hex; anything else is refused before it is stored.
@@ -18,18 +26,32 @@ public struct PushDevice: Codable, Equatable, Sendable {
 /// The phones to notify, one entry per token, in a private file the service owns.
 public struct DeviceRegistry: Sendable {
     public let file: URL
+    private let lock = NSLock()
     public init(file: URL) { self.file = file }
 
     public func load() -> [PushDevice] {
+        lock.withLock { readDevices() }
+    }
+
+    private func readDevices() -> [PushDevice] {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([PushDevice].self, from: $0) } ?? []
     }
 
     public func upsert(_ device: PushDevice) throws {
-        try save(load().filter { $0.token != device.token } + [device])
+        try lock.withLock {
+            let devices = readDevices()
+            var updated = device
+            if updated.nearbyAlerts == nil {
+                updated.nearbyAlerts = devices.first { $0.token == device.token }?.nearbyAlerts
+            }
+            try save(devices.filter { $0.token != device.token } + [updated])
+        }
     }
 
     public func remove(token: String) throws {
-        try save(load().filter { $0.token != token })
+        try lock.withLock {
+            try save(readDevices().filter { $0.token != token })
+        }
     }
 
     private func save(_ devices: [PushDevice]) throws {
@@ -40,7 +62,7 @@ public struct DeviceRegistry: Sendable {
     }
 }
 
-/// `POST /devices {"token","environment"}` from the iPhone app, reached through `tailscale serve`,
+/// `POST /devices` from the iPhone app, reached through `tailscale serve`,
 /// which adds `Tailscale-User-Login` for the tailnet user who sent it.
 public enum DeviceRegistration {
     static let maxBytes = 16_384
@@ -68,12 +90,20 @@ public enum DeviceRegistration {
         guard body.count >= length else { return (0, nil) }
         guard let login = headers["tailscale-user-login"], allowedLogins.contains(login) else { return (403, nil) }
         guard let object = try? JSONSerialization.jsonObject(with: body.prefix(length)) as? [String: Any],
-              Set(object.keys) == ["token", "environment"],
+              Set(object.keys).isSubset(of: ["token", "environment", "nearbyAlerts"]),
               let token = object["token"] as? String, PushDevice.validToken(token),
               let environment = (object["environment"] as? String).flatMap(APNsEnvironment.init(rawValue:)) else {
             return (400, nil)
         }
-        return (204, PushDevice(token: token, environment: environment, registeredAt: Date()))
+        var preferences: NearbyAlertPreferences?
+        if let raw = object["nearbyAlerts"] {
+            guard let fields = raw as? [String: Any], Set(fields.keys) == ["enabled", "minimumDays"],
+                  let bytes = try? JSONSerialization.data(withJSONObject: fields),
+                  let decoded = try? JSONDecoder().decode(NearbyAlertPreferences.self, from: bytes),
+                  NearbyAlertPreferences.dayRange.contains(decoded.minimumDays) else { return (400, nil) }
+            preferences = decoded
+        }
+        return (204, PushDevice(token: token, environment: environment, registeredAt: Date(), nearbyAlerts: preferences))
     }
 }
 
