@@ -22,7 +22,8 @@ struct StoredCircleConnection: Codable, Sendable {
     let revision: String
     let bindings: CirclePeopleBindings
     var preferenceKey: String {
-        SHA256.hash(data: Data((endpoint + "/" + profile.id).utf8)).map { String(format: "%02x", $0) }.joined()
+        let settingsID = profile.id == CircleReaderProfile.registryID ? CircleReaderProfile.circleID : profile.id
+        return SHA256.hash(data: Data((endpoint + "/" + settingsID).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -72,8 +73,17 @@ struct StoredCircleConnection: Codable, Sendable {
         }
     }
 
-    func connect(endpoint: String) async {
+    func connect(endpoint: String, profileID: String = CircleReaderProfile.circleID) async {
         guard !busy, connection == nil else { return }
+        await enroll(endpoint: endpoint, profileID: profileID)
+    }
+
+    func upgradeRegistry() async {
+        guard !busy, let connection, connection.profile.id == CircleReaderProfile.circleID else { return }
+        await enroll(endpoint: connection.endpoint, profileID: CircleReaderProfile.registryID, replacing: connection)
+    }
+
+    private func enroll(endpoint: String, profileID: String, replacing previous: StoredCircleConnection? = nil) async {
         generation += 1
         let id = generation
         busy = true; failure = nil; cleanupMessage = nil
@@ -81,7 +91,7 @@ struct StoredCircleConnection: Codable, Sendable {
             let endpoint = try CircleHTTPTransport.canonicalEndpoint(endpoint).absoluteString
             let candidate = try candidate(), policy = try CircleEnrollmentPolicy()
             let client = try client(endpoint, candidate.token)
-            let approval = try policy.approval(fingerprint: candidate.fingerprint, profile: CircleReaderProfile.circleID)
+            let approval = try policy.approval(fingerprint: candidate.fingerprint, profile: profileID)
             let deadline = ProcessInfo.processInfo.systemUptime + Double(approval.policy.timeoutSeconds)
             pending = (id, client)
             approvalURL = URL(string: endpoint + approval.path); approvalCode = approval.approvalCode
@@ -94,7 +104,17 @@ struct StoredCircleConnection: Codable, Sendable {
                 }
                 try requireCurrent(id, deadline: deadline)
                 if reply.status == 200 {
-                    let stored = try await validatedConnection(endpoint: endpoint, token: candidate.token, reply: reply, client: client, policy: policy)
+                    let stored = try await validatedConnection(endpoint: endpoint, token: candidate.token, profileID: profileID,
+                                                               reply: reply, client: client, policy: policy)
+                    let registryGraph: SocialGraph?
+                    if profileID == CircleReaderProfile.registryID {
+                        let candidateGraph = try await CirclePeopleReader(client: client)
+                            .graph(bindings: stored.bindings, selfID: graph?.selfID)
+                        guard candidateGraph.circleMetadata?.unavailable == false else { throw CircleConnectionError.unavailable }
+                        registryGraph = candidateGraph
+                    } else {
+                        registryGraph = nil
+                    }
                     guard generation == id, !Task.isCancelled else {
                         _ = await revoke(client)
                         return
@@ -102,7 +122,19 @@ struct StoredCircleConnection: Codable, Sendable {
                     try requireCurrent(id, deadline: deadline)
                     try store.save(stored)
                     connection = stored
-                    pending = nil; approvalURL = nil; approvalCode = nil; busy = false
+                    pending = nil; approvalURL = nil; approvalCode = nil
+                    if let registryGraph {
+                        graph = registryGraph
+                        refreshedAt = Date()
+                    }
+                    if let previous {
+                        if let previousClient = try? self.client(previous.endpoint, previous.token) {
+                            cleanupMessage = await revoke(previousClient, approved: true).message
+                        } else {
+                            cleanupMessage = "The previous device credential remains active. You can revoke it in Soma Devices."
+                        }
+                    }
+                    busy = false
                     await refresh()
                     return
                 }
@@ -123,11 +155,11 @@ struct StoredCircleConnection: Codable, Sendable {
               deadline == nil || ProcessInfo.processInfo.systemUptime < deadline! else { throw CancellationError() }
     }
 
-    private func validatedConnection(endpoint: String, token: String, reply: CircleHTTPReply,
+    private func validatedConnection(endpoint: String, token: String, profileID: String, reply: CircleHTTPReply,
                                      client: any CircleHTTPClient, policy: CircleEnrollmentPolicy) async throws -> StoredCircleConnection {
         let fingerprint = CircleDeviceCandidate(token: token).fingerprint
         let identity = try policy.inspectCandidate(data: reply.data, fingerprint: fingerprint)
-        guard identity.enrollmentProfile.id == CircleReaderProfile.circleID else { throw CircleConnectionError.reconnectRequired }
+        guard identity.enrollmentProfile.id == profileID else { throw CircleConnectionError.reconnectRequired }
         let configReply = try await client.request(path: "/v1/consumer/config", method: "GET", body: nil, maxBytes: 65536)
         guard configReply.status == 200,
               let envelope = try JSONSerialization.jsonObject(with: configReply.data) as? [String: Any],
@@ -142,7 +174,10 @@ struct StoredCircleConnection: Codable, Sendable {
         }
         let bindings = try JSONDecoder().decode(CirclePeopleBindings.self, from: JSONSerialization.data(withJSONObject: fields))
         try bindings.validate()
-        let profile = CircleReaderProfile(id: CircleReaderProfile.circleID, scopes: bindings.scopes)
+        guard profileID != CircleReaderProfile.registryID || bindings.circleDefinitions != nil else {
+            throw CircleConnectionError.invalidConfiguration
+        }
+        let profile = CircleReaderProfile(id: profileID, scopes: bindings.scopes)
         _ = try policy.validateSession(data: reply.data, fingerprint: fingerprint, profile: profile)
         return StoredCircleConnection(endpoint: endpoint, token: token, profile: profile,
                                       revision: identity.enrollmentProfile.revision, bindings: bindings)
@@ -160,7 +195,7 @@ struct StoredCircleConnection: Codable, Sendable {
                 throw [401, 403].contains(reply.status) ? CircleConnectionError.reconnectRequired : CircleConnectionError.unavailable
             }
             let validated = try await validatedConnection(endpoint: connection.endpoint, token: connection.token,
-                                                           reply: reply, client: client, policy: policy)
+                                                           profileID: connection.profile.id, reply: reply, client: client, policy: policy)
             guard validated.revision == connection.revision else { throw CircleConnectionError.reconnectRequired }
             try requireCurrent(id)
             let newGraph = try await CirclePeopleReader(client: client).graph(bindings: validated.bindings, selfID: graph?.selfID, previousMetadata: graph?.circleMetadata)

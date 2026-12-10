@@ -189,11 +189,12 @@ struct SocialGraph: Sendable {
             }
             return groups
         }
-        let circleIDs = (circleMetadata?.definitions ?? []).reduce(into: [Data: String]()) { result, definition in
+        let circleGroups = (circleMetadata?.definitions ?? []).reduce(into: [Data: (id: String, name: String)]()) { result, definition in
             // ASCII keys preserve existing registry IDs; other IDs need an exact byte encoding.
             let id = definition.id
-            result[Data(definition.sourceLabel.utf8)] = id.utf8.allSatisfy { $0 < 128 }
+            let groupID = id.utf8.allSatisfy { $0 < 128 }
                 ? "circle:id:" + id : "circle:utf8:" + Data(id.utf8).base64EncodedString()
+            result[Data(definition.sourceLabel.utf8)] = (groupID, definition.name)
         }
         var members: [String: [String]] = [:], labels: [String: String] = [:]
         for person in people {
@@ -218,9 +219,8 @@ struct SocialGraph: Sendable {
                 let distinct = circleMetadata == nil ? Set(person.circles).sorted() : person.circles
                     .sorted { Data($0.utf8).lexicographicallyPrecedes(Data($1.utf8)) }
                 entries = distinct.compactMap { label in
-                    let id = circleIDs[Data(label.utf8)] ?? "circle:value:" + label
-                    // Unmapped labels still share their existing legacy group identity.
-                    return seenGroups.insert(id).inserted ? (id, label) : nil
+                    let group = circleGroups[Data(label.utf8)] ?? (id: "circle:value:" + label, name: label)
+                    return seenGroups.insert(group.id).inserted ? (group.id, group.name) : nil
                 }
             }
             for (id, label) in entries {

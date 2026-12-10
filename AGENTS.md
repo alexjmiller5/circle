@@ -81,7 +81,7 @@ leaves the previous state in memory for retry. The confirmed city persists
 across restarts, and only a confirmed different city rearms the visit. Arrival
 text describes saved bases and respects name hiding.
 
-Writes from the app (profile `circle-editor-v1`): the person's `hangoutCadence`
+Writes from the app (profiles `circle-editor-v1` and `circle-editor-v2`): the person's `hangoutCadence`
 through a revision-checked `tables:patch` (needs `updated`/`hub` beside it) and
 logged hangouts through the create-only `hangoutLog` policy (`Editor.swift`;
 target id = UUIDv5(namespace, ["v1", sourceKind, sourceId, 0]), one source id
@@ -199,8 +199,10 @@ references. Exact `sourceLabel` is the legacy compatibility key; `people.circles
 remains the membership authority. Registry label, ID and reference matching uses
 exact UTF-8 bytes; display strings are preserved. Malformed optional cached
 metadata is isolated from the strictly decoded People/cache envelope.
-Unknown/unmapped labels keep their original
-wording and legacy group IDs. Registry reads use the bounded projected reader;
+Mapped Explorer groups use the registry display name. Unmapped labels keep their original
+wording and legacy group IDs. New connections enroll with the registry profile. An existing
+connection can upgrade from Connection. Circle verifies the replacement registry read before
+switching credentials, preserves the preference and offline-cache namespace, then retires the old token. Registry reads use the bounded projected reader;
 duplicate labels, dangling references, cycles and invalid dates invalidate the
 metadata, never the People graph. Failed optional refreshes retain valid previous
 metadata marked unavailable; cached metadata is validated before use. No timeline
@@ -220,7 +222,7 @@ preview preferences use a separate key from connected profiles.
 
 Circle is a dedicated Soma consumer through its supported API (reads, plus the
 two narrow writes above).
-The service owns the `circle-editor-v1` profile and its `circle.reader` table/column
+The service owns the `circle-editor-v1` and `circle-editor-v2` profiles and their `circle.reader` table/column
 bindings; personal schema and values never ship in this repo. The reader
 requires exactly the grants `CirclePeopleBindings.scopes` derives: projected
 columns for people, relations, locations and the optional photos binding, the

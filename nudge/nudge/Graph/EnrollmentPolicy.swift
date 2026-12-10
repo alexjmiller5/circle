@@ -6,6 +6,7 @@ struct CircleReaderProfile: Codable, Sendable {
     let scopes: [String]
     /// The service-owned profile Circle enrolls with: People reads, logged hangouts, cadence edits.
     static let circleID = "circle-editor-v1"
+    static let registryID = "circle-editor-v2"
 }
 
 struct CircleEnrollmentApproval: Decodable {

@@ -358,3 +358,43 @@ private func rolloutContractBindings() -> CirclePeopleBindings {
         #expect(await fixture.registryBodies.isEmpty)
     }
 }
+
+@Test @MainActor func registryUpgradeKeepsExistingProfilePreferencesAndRequiresReadableRegistry() async throws {
+    let previous = CircleDeviceCandidate(token: "fixture-legacy")
+    let replacement = CircleDeviceCandidate(token: "fixture-registry")
+    let registryBindings = rolloutContractBindings()
+    var previousBindings = registryBindings
+    previousBindings.circleDefinitions = nil
+    let old = ConnectionFixture(fingerprint: previous.fingerprint, bindings: previousBindings)
+    let new = ConnectionFixture(fingerprint: replacement.fingerprint, bindings: registryBindings)
+    await new.approve(profile: "circle-editor-v2", revision: String(repeating: "c", count: 64))
+    await new.useRegistryContract()
+    let store = MemoryCredentialStore()
+    let model = CircleConnectionModel(store: store, candidate: { replacement }, client: { _, token in
+        token == previous.token ? old : new
+    })
+    store.value = StoredCircleConnection(endpoint: "https://example.invalid", token: previous.token,
+        profile: .init(id: "circle-editor-v1", scopes: previousBindings.scopes),
+        revision: String(repeating: "b", count: 64), bindings: previousBindings)
+    await model.restore()
+    let originalKey = try #require(model.connection?.preferenceKey)
+    await new.failRegistryLaterPage()
+    await model.upgradeRegistry()
+    #expect(store.value?.profile.id == "circle-editor-v1")
+    #expect(model.graph?.byID["p1"]?.name == "Person 1")
+    #expect(await old.revocations == 0)
+
+    let accepted = ConnectionFixture(fingerprint: replacement.fingerprint, bindings: registryBindings)
+    await accepted.approve(profile: "circle-editor-v2", revision: String(repeating: "c", count: 64))
+    await accepted.useRegistryContract()
+    let updating = CircleConnectionModel(store: store, candidate: { replacement }, client: { _, token in
+        token == previous.token ? old : accepted
+    })
+    await updating.restore()
+    await updating.upgradeRegistry()
+    #expect(updating.failure == nil)
+    #expect(updating.connection?.profile.id == "circle-editor-v2")
+    #expect(updating.connection?.preferenceKey == originalKey)
+    #expect(updating.graph?.circleMetadata?.definitions.count == 3)
+    #expect(await old.revocations == 1)
+}

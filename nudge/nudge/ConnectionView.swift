@@ -64,7 +64,7 @@ struct ConnectedCircleView: View {
             #endif
         }
         .task { await model.restore() }
-        .task(id: model.connection?.preferenceKey) {
+        .task(id: model.connection?.revision) {
             reachOut = model.connection.map { ReachOutModel(profile: $0.preferenceKey, history: model.history) }
             avatars = model.connection.map { CircleAvatars(loader: Self.photos($0)) }
             editor = model.connection.flatMap { connection in
@@ -134,6 +134,13 @@ struct ConnectedCircleView: View {
                 if model.graph == nil {
                     Button("Retry loading People") { Task { await model.refresh() } }.disabled(model.busy)
                 }
+                if connection.profile.id == CircleReaderProfile.circleID && model.approvalURL == nil {
+                    Button("Upgrade circle registry access") {
+                        connecting = Task { await model.upgradeRegistry() }
+                    }.disabled(model.busy)
+                    Text("Circle keeps your current connection until the new access works.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Divider()
                 NearbyAlertsSettings()
                 Divider()
@@ -146,18 +153,21 @@ struct ConnectedCircleView: View {
                     .disabled(model.busy)
                 Text("Circle requests names, circles, recorded relationships, residence history, profile photos, per-channel contact summaries and logged hangouts, plus permission to set a person's hangout cadence and log hangouts. Approval happens in your service; Circle never asks for an operator token.")
                     .font(.caption).foregroundStyle(.secondary)
-                if let url = model.approvalURL {
-                    Link("Approve access", destination: url).accessibilityValue(url.absoluteString)
-                    if let code = model.approvalCode { Text("Approval code: \(code)").textSelection(.enabled) }
-                    Text("Waiting for your approval…").font(.caption)
-                    Button("Cancel connection") {
-                        connecting?.cancel()
-                        Task { await model.cancel() }
-                    }
-                } else {
+                if model.approvalURL == nil {
                     Button("Connect to People") {
-                        connecting = Task { await model.connect(endpoint: endpoint) }
+                        connecting = Task {
+                            await model.connect(endpoint: endpoint, profileID: CircleReaderProfile.registryID)
+                        }
                     }.buttonStyle(.borderedProminent).disabled(model.busy || endpoint.isEmpty)
+                }
+            }
+            if let url = model.approvalURL {
+                Link("Approve access", destination: url).accessibilityValue(url.absoluteString)
+                if let code = model.approvalCode { Text("Approval code: \(code)").textSelection(.enabled) }
+                Text("Waiting for your approval…").font(.caption)
+                Button("Cancel connection") {
+                    connecting?.cancel()
+                    Task { await model.cancel() }
                 }
             }
             if model.busy { ProgressView().controlSize(.small) }
