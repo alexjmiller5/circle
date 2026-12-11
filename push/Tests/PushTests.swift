@@ -107,10 +107,27 @@ private actor Recorder: APNsTransport {
 /// Synthetic hub: a friend check stream in pages, a location tail and a names table.
 private actor Hub: CircleHTTPClient {
     var pages: [String?: (entries: [String], next: String?)] = [:]
+    var history: [String: [String]] = [:]
     var location: String = "null"
     var reads: [String] = []
     func request(path: String, method: String, body: Data?, maxBytes: Int) async throws -> CircleHTTPReply {
         reads.append(path)
+        if let url = URLComponents(string: path),
+           let query = url.queryItems, let from = query.first(where: { $0.name == "from" })?.value,
+           let until = query.first(where: { $0.name == "until" })?.value {
+            let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+            let lower = try format.parse(from).timeIntervalSince1970
+            let upper = try format.parse(until).timeIntervalSince1970
+            let entries = try (history[url.path] ?? []).filter { body in
+                let record = try JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any]
+                guard let at = (record?["checked_at"] ?? record?["tst"]) as? Double else { return false }
+                return (lower..<upper).contains(at)
+            }
+            return CircleHTTPReply(status: 200, data: try JSONSerialization.data(withJSONObject: [
+                "entries": entries.enumerated().map { ["id": String(format: "%064x", $0.offset), "body": $0.element] },
+                "next_cursor": NSNull(),
+            ]))
+        }
         if path.hasPrefix("/v1/streams/checks/records") {
             let cursor = URLComponents(string: path)?.queryItems?.first { $0.name == "cursor" }?.value
             let page = pages[cursor] ?? ([], nil)
@@ -135,6 +152,7 @@ private actor Hub: CircleHTTPClient {
     }
     func set(page cursor: String?, entries: [String], next: String?) { pages[cursor] = (entries, next) }
     func set(location: String) { self.location = location }
+    func setHistory(_ stream: String, _ entries: [String]) { history["/v1/streams/\(stream)/records"] = entries }
 }
 
 private func check(_ id: String, at: Double, city: String = "City A") -> String {
@@ -295,4 +313,34 @@ private func check(_ id: String, at: Double, city: String = "City A") -> String 
                    #","nearbyAlerts":null"#] {
         #expect(register(fields).status == 400)
     }
+}
+
+@Test(arguments: [false, true], [false, true])
+func confirmedArrivalUsesArchivedEvidenceWhenSavedAwayHistoryIsTooShort(recentNearby: Bool, missingOwnFix: Bool) async throws {
+    let hub = Hub()
+    let t0: Double = 1_800_000_000
+    let old = t0 - 7 * 86_400 - 36 * 3_600
+    let recent = t0 - 86_400
+    func fix(_ at: Double) -> String { #"{"lat":40.7,"lon":-74.0,"tst":\#(at)}"# }
+    await hub.setHistory("checks", [
+        check("old", at: old, city: "City B"),
+        check("recent", at: recent, city: recentNearby ? "City A" : "City B"),
+    ])
+    await hub.setHistory("fixes", missingOwnFix ? [fix(recent)] : [fix(old), fix(recent)])
+    await hub.set(location: fix(t0))
+    await hub.set(page: nil, entries: [check("short-history", at: t0 - 26 * 3600, city: "City B")], next: nil)
+    let evaluator = NearbyEvaluator(hub: hub, checksStream: "checks", locationStream: "fixes",
+                                    bindings: PushBindings(people: CircleProjectionTable(table: "contacts", fields: ["id": "id", "name": "label", "deleted": "deleted_at"])),
+                                    geocode: { _, _ in
+                                        CurrentPlace(city: "City A", district: nil, region: "AA", country: nil, countryCode: nil)
+                                    })
+    var state = PushState()
+    let firstAway = t0 - 26 * 3600
+    _ = try await evaluator.step(&state, now: Date(timeIntervalSince1970: firstAway + 1))
+    await hub.set(page: nil, entries: [check("in", at: t0), check("confirm", at: t0 + 660)], next: nil)
+    let time = Date(timeIntervalSince1970: t0 + 670)
+    let alerts = try await evaluator.step(&state, now: time).alerts
+    let alert = try #require(alerts.first?.alert)
+    #expect(NearbyAlertPreferences().permits(alert) == (!recentNearby && !missingOwnFix))
+    #expect(try await evaluator.step(&state, now: time).alerts.isEmpty)
 }

@@ -15,13 +15,20 @@ public struct CircleStreamReader: Sendable {
     let client: any CircleHTTPClient
     public init(client: any CircleHTTPClient) { self.client = client }
 
+    static let historyDate = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+
+    static func validHistoryDate(_ value: String) -> Bool {
+        guard let date = try? historyDate.parse(value) else { return false }
+        return date.ISO8601Format(historyDate) == value
+    }
+
     static func validCursor(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.count <= 8192 && value.utf8.allSatisfy {
             (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [43, 47, 61].contains($0)
         }
     }
 
-    public func page(stream: String, cursor: String? = nil) async throws -> CircleStreamPage {
+    public func page(stream: String, cursor: String? = nil, range: Range<Date>? = nil) async throws -> CircleStreamPage {
         guard (1...64).contains(stream.utf8.count), stream.utf8.allSatisfy({
             (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45, 95].contains($0)
         }), cursor.map(Self.validCursor) ?? true else { throw CircleConnectionError.invalidConfiguration }
@@ -29,6 +36,10 @@ public struct CircleStreamReader: Sendable {
         if let cursor {
             let encoded = cursor.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
             path += "&cursor=" + encoded
+        }
+        if let range {
+            path += "&from=" + range.lowerBound.ISO8601Format(Self.historyDate)
+            path += "&until=" + range.upperBound.ISO8601Format(Self.historyDate)
         }
         try Task.checkCancellation()
         let reply = try await client.request(path: path, method: "GET", body: nil, maxBytes: 2_000_000)

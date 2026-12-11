@@ -36,7 +36,12 @@ persists per person/profile, including the most recent fresh, confirmed
 same-city observation. Unknown or paused readings never prove departure.
 The push service checks the time from that observation to the start of the
 next visit. For a first visit, the earliest fresh observation in a different
-city can start the timer.
+city can start the timer. If that timer cannot satisfy an enabled device's
+threshold and there is no saved same-city visit, Circle Push checks bounded
+Soma stream history using its existing stream grants. It compares each fresh
+friend observation with a contemporaneous own location fix and uses the newest
+same-city sighting, or the earliest corroborated away sighting if none is known.
+Unpaired locations and unavailable archive reads cannot extend the interval.
 `NearbyAlerts.swift` parses one `findmy_ax` collector record, matches it
 city-only (same city or this device's district, region/country agreeing when
 both show one; no metro or distance inference) and defaults to the measured

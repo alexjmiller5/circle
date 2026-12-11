@@ -68,14 +68,17 @@ public struct NearbyEvaluator: Sendable {
     let geocode: @Sendable (Double, Double) async -> CurrentPlace?
     let calendar: Calendar
     let findMyIDs: @Sendable () -> Set<String>?
+    let historyDays: @Sendable () -> Int?
     /// Pages per run: the first run walks the whole stream; later runs read a page or two.
     var maxPages = 5_000
 
     public init(hub: any CircleHTTPClient, checksStream: String, locationStream: String, bindings: PushBindings,
                 geocode: @escaping @Sendable (Double, Double) async -> CurrentPlace?, calendar: Calendar = .current,
-                findMyIDs: @escaping @Sendable () -> Set<String>? = { nil }) {
+                findMyIDs: @escaping @Sendable () -> Set<String>? = { nil },
+                historyDays: @escaping @Sendable () -> Int? = { NearbyAlertPreferences.defaultDays }) {
         self.hub = hub; self.checksStream = checksStream; self.locationStream = locationStream
         self.bindings = bindings; self.geocode = geocode; self.calendar = calendar; self.findMyIDs = findMyIDs
+        self.historyDays = historyDays
     }
 
     /// Save the visit before sending so a restart cannot replay a push APNs may have accepted.
@@ -101,7 +104,8 @@ public struct NearbyEvaluator: Sendable {
         let fix = await place()
         let here = fix?.place
         let roster = bindings.arrivalReminders == nil ? nil : findMyIDs()
-        let alerts = state.watch.observe(checks, place: here, now: now)
+        let candidates = state.watch.observe(checks, place: here, now: now)
+        let alerts = try await recoverNearbyHistory(candidates, reader: reader)
         state.cursor = cursor
         let hangoutsDue = bindings.remindsHangouts && state.hangoutCheckedAt.map { now.timeIntervalSince($0) >= 1_800 } ?? true
         let arrivalsDue = roster != nil && fix?.at != nil

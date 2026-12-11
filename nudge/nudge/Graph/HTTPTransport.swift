@@ -46,6 +46,7 @@ public final class CircleHTTPTransport: CircleHTTPClient, @unchecked Sendable {
             switch item.name {
             case "limit": return (1...20).map(String.init).contains(value)
             case "cursor": return CircleStreamReader.validCursor(value)
+            case "from", "until": return CircleStreamReader.validHistoryDate(value)
             default: return false
             }
         }

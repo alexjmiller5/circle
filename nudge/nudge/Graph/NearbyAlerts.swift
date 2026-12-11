@@ -76,6 +76,7 @@ public struct NearbyAlert: Equatable, Sendable {
     public let ageSeconds: Double
     public let checkedAt: Date
     public var absenceSeconds: TimeInterval? = nil
+    public var historyEnd: Date? = nil
 }
 
 public struct NearbyAlertPreferences: Codable, Equatable, Sendable {
@@ -115,7 +116,20 @@ public struct NearbyWatch: Codable, Sendable {
                 evidence, now: now, freshnessSeconds: maxAgeSeconds + maxCheckAgeSeconds),
                   let age else { return nil }
             return NearbyAlert(personID: check.personID, checkID: check.checkID, locationText: check.locationText,
-                               ageSeconds: age, checkedAt: check.checkedAt, absenceSeconds: arrival.absenceSeconds)
+                               ageSeconds: age, checkedAt: check.checkedAt, absenceSeconds: arrival.absenceSeconds,
+                               historyEnd: arrival.hasLastSeen ? nil : arrival.firstNearbyAt)
+        }
+    }
+}
+
+extension FriendCityCheck {
+    /// Use the same city comparison as live alerts, with age measured at collection.
+    public func historicalNearby(to place: CurrentPlace) -> Bool? {
+        guard !paused, let ageSeconds, (0...600).contains(ageSeconds) else { return nil }
+        switch NearbyArea.relation(self, to: place) {
+        case .nearby: return true
+        case .away: return false
+        case .unknown: return nil
         }
     }
 }

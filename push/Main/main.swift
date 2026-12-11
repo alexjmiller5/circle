@@ -169,6 +169,9 @@ let evaluator = NearbyEvaluator(hub: hub, checksStream: option("--checks-stream"
           let roster = try? JSONDecoder().decode([String: String].self, from: bytes),
           !roster.isEmpty, roster.values.allSatisfy({ !$0.isEmpty }) else { return nil }
     return Set(roster.values)
+}, historyDays: {
+    registry.load().map { $0.nearbyAlerts ?? NearbyAlertPreferences() }
+        .filter(\.enabled).map(\.minimumDays).max()
 })
 let stateFile = stateDirectory.appendingPathComponent("state.json")
 let interval = Double(options["--interval"]?.last ?? "120") ?? 120
