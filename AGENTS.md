@@ -200,8 +200,10 @@ viewport) and commits to the camera in steps; graph nodes are tap gestures,
 not Buttons, so a swipe never selects.
 An optional service-bound `circleDefinitions` registry adds stable metadata IDs,
 reviewed names/kinds, period wording and exact dates, parent and linked-person
-references. Exact `sourceLabel` is the legacy compatibility key; `people.circles`
-remains the membership authority. Registry label, ID and reference matching uses
+references. Membership comes from a people `circleIDs` field (registry row IDs,
+mapped to each row's `sourceLabel`; the registry binding is then required and a
+failed registry read fails the refresh) or, in older profiles, a `circles`
+field of exact labels. A binding carries exactly one of the two. Registry label, ID and reference matching uses
 exact UTF-8 bytes; display strings are preserved. Malformed optional cached
 metadata is isolated from the strictly decoded People/cache envelope.
 Mapped Explorer groups use the registry display name. Unmapped labels keep their original

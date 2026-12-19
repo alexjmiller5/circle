@@ -18,7 +18,7 @@ struct CircleMetadata: Codable, Equatable, Sendable {
     let definitions: [CircleDefinition]
     let unavailable: Bool
 
-    static func read(_ data: Data, table: CircleProjectionTable, people: [String]) throws -> Self {
+    static func read(_ data: Data, table: CircleProjectionTable, people: [String], checkPeople: Bool = true) throws -> Self {
         let definitions = try table.rows(data, exactIDs: true).compactMap { row -> CircleDefinition? in
             func text(_ key: String, required: Bool = false) throws -> String? {
                 if row[key] is NSNull, !required { return nil }
@@ -30,7 +30,7 @@ struct CircleMetadata: Codable, Equatable, Sendable {
                 name: text("name", required: true)!, kind: text("kind"), periodLabel: text("periodLabel"),
                 start: text("start"), end: text("end"), parent: text("parent"), person: text("person"))
         }
-        try validate(definitions, people: people)
+        if checkPeople { try validate(definitions, people: people) }
         return Self(definitions: definitions, unavailable: false)
     }
 

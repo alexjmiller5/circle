@@ -59,7 +59,12 @@ struct CirclePeopleBindings: Codable, Sendable {
     var cadenceEditable: Bool { ["hangoutCadence", "updated", "hub"].allSatisfy { people.fields[$0] != nil } }
 
     func validate() throws {
-        try people.validate(keys: ["id", "name", "circles", "deleted"], optional: ["hangoutCadence", "updated", "hub"])
+        try people.validate(keys: ["id", "name", "deleted"], optional: ["circles", "circleIDs", "hangoutCadence", "updated", "hub"])
+        // Membership is either legacy labels or circle row IDs, which need the registry for their labels.
+        guard (people.fields["circles"] == nil) != (people.fields["circleIDs"] == nil),
+              people.fields["circleIDs"] == nil || circleDefinitions != nil else {
+            throw CircleConnectionError.invalidConfiguration
+        }
         guard (people.fields["updated"] == nil) == (people.fields["hub"] == nil),
               people.fields["updated"] == nil || people.fields["hangoutCadence"] != nil else {
             throw CircleConnectionError.invalidConfiguration
@@ -88,8 +93,9 @@ struct CirclePeopleBindings: Codable, Sendable {
         return grants.sorted()
     }
 
+    /// `circleLabels` maps circle row IDs to registry source labels; required when people carry `circleIDs`.
     func graph(people peopleData: Data, relations relationData: Data, locations locationData: Data,
-               photos photoData: Data? = nil, selfID: String?) throws -> SocialGraph {
+               photos photoData: Data? = nil, circleLabels: [Data: String]? = nil, selfID: String?) throws -> SocialGraph {
         try validate()
         func string(_ row: [String: Any], _ key: String, required: Bool = false) throws -> String? {
             guard let value = row[key] else { throw CircleConnectionError.invalidResponse }
@@ -123,11 +129,16 @@ struct CirclePeopleBindings: Codable, Sendable {
         let people = try active(people.rows(peopleData)).map { row in
             let id = try string(row, "id", required: true)!
             let name = try string(row, "name", required: true)!
-            let circles: [String]
-            if row["circles"] is NSNull { circles = [] }
-            else if let encoded = row["circles"] as? String, let data = encoded.data(using: .utf8) {
+            let byID = self.people.fields["circleIDs"] != nil
+            guard !byID || circleLabels != nil else { throw CircleConnectionError.invalidResponse }
+            let key = byID ? "circleIDs" : "circles"
+            var circles: [String]
+            if row[key] is NSNull { circles = [] }
+            else if let encoded = row[key] as? String, let data = encoded.data(using: .utf8) {
                 circles = try JSONDecoder().decode([String].self, from: data)
             } else { throw CircleConnectionError.invalidResponse }
+            // A reference to a missing or deleted circle is dropped, never shown as an opaque ID.
+            if byID, let circleLabels { circles = circles.compactMap { circleLabels[Data($0.utf8)] } }
             // Multiple distinct current claims are ambiguity, never an arbitrary winner.
             let base = bases[id]?.count == 1 ? bases[id]?.first : nil
             var revision: GraphRowRevision?

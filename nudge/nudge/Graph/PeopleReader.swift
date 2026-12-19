@@ -64,6 +64,16 @@ public struct CirclePeopleReader: Sendable {
         let locations = try await read(bindings.locations)
         var photos: Data?
         if let table = bindings.photos { photos = try await read(table) }
+        if bindings.people.fields["circleIDs"] != nil, let table = bindings.circleDefinitions {
+            // Membership by ID needs the registry; a failed read fails the refresh and keeps the last graph.
+            let data = try await read(table, exactIDs: true)
+            let definitions = try CircleMetadata.read(data, table: table, people: [], checkPeople: false).definitions
+            let labels = Dictionary(uniqueKeysWithValues: definitions.map { (Data($0.id.utf8), $0.sourceLabel) })
+            var graph = try bindings.graph(people: people, relations: relations, locations: locations, photos: photos,
+                                           circleLabels: labels, selfID: selfID)
+            graph.circleMetadata = try CircleMetadata.read(data, table: table, people: graph.people.map(\.id))
+            return graph
+        }
         var graph = try bindings.graph(people: people, relations: relations, locations: locations, photos: photos, selfID: selfID)
         if let table = bindings.circleDefinitions {
             do {

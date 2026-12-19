@@ -216,3 +216,41 @@ private func graphPages(_ definitions: [CircleHTTPReply]) throws -> [CircleHTTPR
     #expect(unmapped.groups(by:.circles,location:.base).count == 1)
     #expect(unmapped.groups(by:.circles,location:.base).first?.members == ["p1"])
 }
+
+private func idBindings() throws -> CirclePeopleBindings {
+    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(try definitionBindings())) as! [String: Any]
+    json["people"] = ["table":"people","fields":["id":"id","name":"name","circleIDs":"circle_ids","deleted":"deleted_at"]]
+    return try JSONDecoder().decode(CirclePeopleBindings.self, from: JSONSerialization.data(withJSONObject: json))
+}
+
+@Test func circleIDsResolveToRegistryLabelsInOrderAndDropMissingCircles() async throws {
+    let bindings = try idBindings()
+    try bindings.validate()
+    #expect(bindings.scopes.contains("tables:read:people:circle_ids"))
+    #expect(!bindings.scopes.contains("tables:read:people:circles"))
+    let people = try page([["id":"p1","name":"Person 1","circle_ids":"[\"g2\",\"missing\",\"g1\"]","deleted_at":NSNull()]])
+    let fixture = DefinitionHTTP([people, try page([]), try page([]),
+                                  try page([definition(), definition("g2", label: "Second")])])
+    let graph = try await CirclePeopleReader(client: fixture).graph(bindings: bindings, selfID: nil)
+    #expect(graph.byID["p1"]?.circles == ["Second", "Context 1"])
+    #expect(graph.circleMetadata?.unavailable == false)
+}
+
+@Test func circleIDsNeedTheRegistryAndExactlyOneMembershipField() throws {
+    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(try idBindings())) as! [String: Any]
+    json.removeValue(forKey: "circleDefinitions")
+    let noRegistry = try JSONDecoder().decode(CirclePeopleBindings.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(throws: CircleConnectionError.self) { try noRegistry.validate() }
+    var both = try JSONSerialization.jsonObject(with: JSONEncoder().encode(try idBindings())) as! [String: Any]
+    both["people"] = ["table":"people","fields":["id":"id","name":"name","circles":"circles","circleIDs":"circle_ids","deleted":"deleted_at"]]
+    let twoFields = try JSONDecoder().decode(CirclePeopleBindings.self, from: JSONSerialization.data(withJSONObject: both))
+    #expect(throws: CircleConnectionError.self) { try twoFields.validate() }
+}
+
+@Test func circleIDsFailTheRefreshWhenTheRegistryIsUnavailable() async throws {
+    let people = try page([["id":"p1","name":"Person 1","circle_ids":"[\"g1\"]","deleted_at":NSNull()]])
+    let fixture = DefinitionHTTP([people, try page([]), try page([]), try page([], status: 503)])
+    await #expect(throws: (any Error).self) {
+        _ = try await CirclePeopleReader(client: fixture).graph(bindings: try idBindings(), selfID: nil)
+    }
+}
