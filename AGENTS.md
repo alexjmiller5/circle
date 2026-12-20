@@ -86,7 +86,7 @@ leaves the previous state in memory for retry. The confirmed city persists
 across restarts, and only a confirmed different city rearms the visit. Arrival
 text describes saved bases and respects name hiding.
 
-Writes from the app (profiles `circle-editor-v1` and `circle-editor-v2`): the person's `hangoutCadence`
+Writes from the app (profile `circle-editor-v2`): the person's `hangoutCadence`
 through a revision-checked `tables:patch` (needs `updated`/`hub` beside it) and
 logged hangouts through the create-only `hangoutLog` policy (`Editor.swift`;
 target id = UUIDv5(namespace, ["v1", sourceKind, sourceId, 0]), one source id
@@ -229,7 +229,7 @@ preview preferences use a separate key from connected profiles.
 
 Circle is a dedicated Soma consumer through its supported API (reads, plus the
 two narrow writes above).
-The service owns the `circle-editor-v1` and `circle-editor-v2` profiles and their `circle.reader` table/column
+The service owns the `circle-editor-v2` profile and its `circle.reader` table/column
 bindings; personal schema and values never ship in this repo. The reader
 requires exactly the grants `CirclePeopleBindings.scopes` derives: projected
 columns for people, relations, locations and the optional photos binding, the

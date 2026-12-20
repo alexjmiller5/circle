@@ -95,7 +95,7 @@ and its GitHub secret come from `op-project-bootstrap .env.tpl --repo <owner>/ci
 Enter your Soma hub's HTTPS origin and choose **Connect to People**.
 Open the approval link and verify its code and read-only grants. Circle keeps
 its generated device credential in the native Keychain. The operator configures
-`circle-editor-v1`; customers never enter table names or an operator token.
+`circle-editor-v2`; customers never enter table names or an operator token.
 
 The service-owned `circle.reader` configuration binds the logical people,
 relations, locations and optional photos fields documented in
