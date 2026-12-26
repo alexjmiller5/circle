@@ -32,6 +32,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: op://Circle/Circle CI Cloudflare Token/account-id
           CIRCLE_CONFIG: op://Circle/Circle ENV/CIRCLE_CONFIG
           CIRCLE_READER: op://Circle/Circle ENV/CIRCLE_READER
+          APNS: op://Circle/Circle ENV/APNS
       - run: bun cloud/deploy.js
         env:
           CIRCLE_D1_ID: ${{ vars.CIRCLE_D1_ID }}

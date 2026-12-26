@@ -1,7 +1,8 @@
 // Supply installation-specific IDs at deployment, never as mobile client config.
 import { unlink } from "node:fs/promises";
-const { CIRCLE_D1_ID, RUNNER_TEMP, CIRCLE_CONFIG, CIRCLE_READER } = process.env;
-if (!CIRCLE_D1_ID || !RUNNER_TEMP || !CIRCLE_CONFIG || !CIRCLE_READER)
+const { CIRCLE_D1_ID, RUNNER_TEMP, CIRCLE_CONFIG, CIRCLE_READER, APNS } =
+  process.env;
+if (!CIRCLE_D1_ID || !RUNNER_TEMP || !CIRCLE_CONFIG || !CIRCLE_READER || !APNS)
   throw Error("Incomplete Circle configuration");
 const config = await Bun.file("cloud/wrangler.jsonc").json();
 config.assets.directory = RUNNER_TEMP + "/assets";
@@ -18,7 +19,7 @@ async function wrangler(args, stdin = "ignore") {
 try {
   await wrangler(
     ["secret", "bulk"],
-    new Blob([JSON.stringify({ CIRCLE_CONFIG, CIRCLE_READER })]),
+    new Blob([JSON.stringify({ CIRCLE_CONFIG, CIRCLE_READER, APNS })]),
   );
   await wrangler(["deploy"]);
 } finally {

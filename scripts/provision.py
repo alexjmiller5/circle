@@ -16,7 +16,7 @@ import sys
 import httpx
 
 NAME = "circle"
-SUPPLIED = ["CIRCLE_CONFIG"]
+SUPPLIED = ["CIRCLE_CONFIG", "APNS"]
 
 
 def log(message: str) -> None:
