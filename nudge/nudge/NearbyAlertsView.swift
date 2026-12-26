@@ -5,7 +5,14 @@ import UserNotifications
 import UIKit
 #endif
 
-/// Hands this phone's APNs token to the nearby-alert push service the user runs (a URL they enter).
+private final class PushTransport: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+/// Register only with the configured service. Never forward credentials on redirects.
 /// The service decides when a friend is nearby; the phone only needs to be reachable.
 @Observable @MainActor final class NearbyAlertsRegistration {
     static let shared = NearbyAlertsRegistration()
@@ -27,9 +34,25 @@ import UIKit
     private(set) var status: String?
     private(set) var busy = false
 
+    private var invitation: PushEnrollment?
+    private let host = Bundle.main.object(forInfoDictionaryKey: "CirclePushHost") as? String ?? ""
+    var enrollmentResult: String?
+
+    func open(_ link: URL) async {
+        guard !busy, let enrollment = PushEnrollment(link, host: host) else { return }
+        invitation = enrollment
+        await save()
+        if !busy, invitation != nil { finishEnrollment() }
+    }
+
+    private func finishEnrollment() {
+        if invitation != nil { enrollmentResult = status }
+        invitation = nil
+    }
+
     /// Gets the device token so the server can save this phone's preferences.
     func save() async {
-        guard endpoint != nil else { status = "Enter the alerts server's https:// address."; return }
+        guard invitation != nil || endpoint != nil else { status = "Enter the alerts server's https:// address."; return }
         busy = true
         status = nil
         #if os(iOS)
@@ -44,15 +67,23 @@ import UIKit
     }
 
     func deliver(token: Data) async {
-        defer { busy = false }
-        guard let url = endpoint?.appendingPathComponent("devices") else { status = "Enter the alerts server's https:// address."; return }
+        defer { busy = false; finishEnrollment() }
+        guard let target = invitation?.server ?? endpoint else { status = "Enter the alerts server's https:// address."; return }
         #if DEBUG
         let environment = "development"
         #else
         let environment = "production"
         #endif
         let preferences = NearbyAlertPreferences(enabled: enabled, minimumDays: minimumDays)
-        var request = URLRequest(url: url)
+        let store = CircleKeychainStore(service: "circle.push." + host)
+        var request = URLRequest(url: target.appendingPathComponent(invitation == nil ? "devices" : "enroll"))
+        if target.absoluteString == "https://" + host {
+            guard let secret = invitation?.code ?? (try? store.read(String.self)) else {
+                status = "Open a new Circle connection link on this phone."
+                return
+            }
+            request.setValue("Bearer " + secret, forHTTPHeaderField: "Authorization")
+        }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
@@ -61,22 +92,34 @@ import UIKit
             "nearbyAlerts": ["enabled": preferences.enabled, "minimumDays": preferences.minimumDays]
         ])
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await URLSession.shared.data(for: request, delegate: PushTransport())
             switch (response as? HTTPURLResponse)?.statusCode {
-            case 204:
+            case 200 where invitation != nil:
+                guard let credential = try JSONDecoder().decode([String: String].self, from: data)["credential"],
+                      credential.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else {
+                    status = "Circle could not verify this connection."
+                    return
+                }
+                do { try store.write(credential) }
+                catch { status = "Unlock your phone and open a new connection link."; return }
+                server = target.absoluteString
+                UserDefaults.standard.set(try JSONEncoder().encode(preferences), forKey: Self.preferencesKey)
+                status = "This phone is connected to Circle alerts."
+            case 204 where invitation == nil:
                 UserDefaults.standard.set(try JSONEncoder().encode(preferences), forKey: Self.preferencesKey)
                 status = preferences.enabled ? "Nearby alerts are on for this phone." : "Nearby alerts are off for this phone."
-            case 403: status = "The alerts server did not accept this phone's tailnet user."
+            case 403: status = "Connection refused. Open a new Circle connection link."
             case let code: status = "The alerts server answered \(code.map(String.init) ?? "nothing")."
             }
         } catch {
-            status = "The alerts server could not be reached. Is Tailscale on?"
+            status = "The alerts server could not be reached."
         }
     }
 
     func failed(_ error: Error) {
         busy = false
         status = "This build cannot receive push notifications."
+        finishEnrollment()
     }
 
     private var endpoint: URL? {

@@ -1,0 +1,37 @@
+name: Circle cloud
+on:
+  push:
+    branches: [main]
+    paths: ['cloud/**', 'scripts/city_tiles.py', '.github/workflows/cloud.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: circle-cloud
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: oven-sh/setup-bun@v2
+      - uses: astral-sh/setup-uv@v7
+      - run: bun test cloud
+      - run: uv run --with pytest --with shapely==2.2.0 --with pyarrow==27.0.0 --with pyshp==3.2.0 python -m pytest scripts/city_tiles_test.py
+      - uses: actions/cache@v4
+        id: maps
+        with:
+          path: ${{ runner.temp }}/assets/cities
+          key: boundaries-${{ hashFiles('scripts/build-map.sh', 'scripts/city_tiles.py') }}
+      - run: bash scripts/build-map.sh
+        if: steps.maps.outputs.cache-hit != 'true'
+      - uses: 1password/load-secrets-action@v2
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          CLOUDFLARE_API_TOKEN: op://Circle/Circle CI Cloudflare Token/api-token
+          CLOUDFLARE_ACCOUNT_ID: op://Circle/Circle CI Cloudflare Token/account-id
+          CIRCLE_CONFIG: op://Circle/Circle ENV/CIRCLE_CONFIG
+          CIRCLE_READER: op://Circle/Circle ENV/CIRCLE_READER
+      - run: bun cloud/deploy.js
+        env:
+          CIRCLE_D1_ID: ${{ vars.CIRCLE_D1_ID }}

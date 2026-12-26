@@ -274,3 +274,18 @@ presets are found. Direct invocation through the Nix profile symlink omits them.
 by `scripts/city_tiles.py` (see README). A null result is unknown, never evidence
 of being away. Keep coordinate lookups offline. `just test` exercises the tile
 compiler and Worker reader together and runs the Bun geometry tests.
+
+## Circle cloud sender
+
+The cloud workflow deploys the Circle Worker, its static map assets and two-minute
+trigger on main. Circle owns the D1 database and the Worker. Run `just cf-setup`
+under operator access to initialize the schema. CI has Individual Workers Editor
+for Circle only. Soma is accessed through a dedicated read-only client with
+the two stream grants and the projected columns named by CIRCLE_CONFIG. No
+provider credential goes to the phone.
+
+The control row starts in shadow mode. A shadow evaluation may store its
+own visit state but cannot send reminders. A single explicitly requested
+test targets one registered device. Keep the Mac sender active until the
+phone test is confirmed. Never enable two live senders. Preserve the Mac
+snapshot and verify the imported visits before activating cloud delivery.

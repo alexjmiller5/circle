@@ -267,7 +267,7 @@ card and captures a delivered reminder.
 The cloud lookup works from a local copy of public maps. It makes no geocoding
 requests. The installed Mac sender continues to use Core Location until cutover.
 
-1. Get the US Census Bureau's [2024 national Places file at 1:500,000](https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_place_500k.zip).
+1. Get the US Census Bureau's [2024 national Places file at 1:500,000](https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_place_500k.zip) and [county subdivisions](https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_cousub_500k.zip).
 2. Download every Parquet part under `theme=divisions/type=division_area/`
    from one [Overture Maps release](https://docs.overturemaps.org/getting-data/).
    Use a separate input directory outside the checkout. The US uses Census
@@ -275,7 +275,7 @@ requests. The installed Mac sender continues to use Core Location until cutover.
 3. Build into a fresh directory. Only use the output after a successful build.
 
 ```sh
-uv run scripts/city_tiles.py "$ASSET_DIR/cities" "$INPUT_DIR/cb_2024_us_place_500k.zip" "$INPUT_DIR"/*.parquet
+uv run scripts/city_tiles.py "$ASSET_DIR/cities" "$INPUT_DIR/cb_2024_us_place_500k.zip" "$INPUT_DIR/cb_2024_us_cousub_500k.zip" "$INPUT_DIR"/*.parquet
 ```
 
 Pass the Worker's static asset binding rooted at `$ASSET_DIR` and the own
@@ -295,3 +295,30 @@ Other localities: © OpenStreetMap contributors, Overture Maps Foundation.
 See [Overture attribution and source licenses](https://docs.overturemaps.org/attribution/)
 and the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
 Generated data stays outside source control.
+
+## Cloud alerts and iPhone enrollment
+
+Set the GitHub repository variables CIRCLE_PUSH_HOST (the bare HTTPS Worker
+hostname) and CIRCLE_D1_ID (the UUID printed by `just cf-setup`). Set
+CF_PROVISION_TOKEN for operator setup. The setup command creates the database
+and a non-sending Worker when absent and applies the idempotent schema. The
+project provisioner creates a deployment token scoped to the existing Worker
+and a separate Soma reader using CIRCLE_CONFIG (hub, checks, location, zone,
+topic, optional hideNames, and the same bindings as the Mac). The workflow
+builds public map assets including Census county subdivisions for New England
+towns and deploys in shadow mode by default. Set CIRCLE_PUSH_HOST in the
+build environment for local signed builds too.
+
+On iPhone open your short-lived Circle invitation. Allow alerts when asked.
+The link supplies only a one-time code. The installed app chooses the server,
+posts the Apple device token and alert preferences, then saves the returned
+credential in this phone's Keychain. The server stores a hash for authentication.
+For a replacement device or expired link request a fresh invitation. Use
+Connection to change your settings. Existing tailnet registration remains
+available on the Mac during testing.
+
+Cloud delivery requires an APNS secret containing the Apple key ID (keyId),
+team ID (teamId) and base64 PKCS#8 DER key (privateKey). Keep the control
+row in shadow mode while verifying the signed app. If the collector stops,
+the last complete roster remains in effect. Only fresh friend observations
+can confirm nearby events. Saved-city arrivals also require fresh phone fixes.

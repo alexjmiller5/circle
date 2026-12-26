@@ -73,3 +73,19 @@ test("broken tiles and service errors are distinguishable from an unmapped city"
     await expect(cityAt({ fetch: () => response }, fix)).rejects.toThrow();
   }
 });
+
+test("a New England town contains a named district without creating two cities", async () => {
+  const town = [{ ...city, city: "Town", town: true }, [box(-2, 0)]];
+  const fix = { lat: -0.4, lon: -1.2 };
+  for (const records of [
+    [area, town],
+    [town, area],
+  ]) {
+    expect(await cityAt(tiles(records), fix)).toEqual({
+      ...city,
+      city: "Town",
+      district: "Sample",
+      country: "United States",
+    });
+  }
+});

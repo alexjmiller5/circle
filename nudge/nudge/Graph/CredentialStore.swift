@@ -4,16 +4,21 @@ import Security
 
 /// One app-owned device connection, in this device's native secure storage.
 @MainActor struct CircleKeychainStore: CircleCredentialStore {
+    var service = "circle.hub"
     private var query: [String: Any] {
         let authentication = LAContext()
         authentication.interactionNotAllowed = true
         return [kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "circle.hub", kSecAttrAccount as String: "reader",
+                kSecAttrService as String: service, kSecAttrAccount as String: "reader",
                 kSecUseDataProtectionKeychain as String: true,
                 kSecUseAuthenticationContext as String: authentication]
     }
 
     func load() throws -> StoredCircleConnection? {
+        try read(StoredCircleConnection.self)
+    }
+
+    func read<T: Decodable>(_ type: T.Type) throws -> T? {
         var request = query
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -22,10 +27,14 @@ import Security
         if status == errSecItemNotFound { return nil }
         try check(status)
         guard let data = result as? Data else { throw CircleConnectionError.invalidConfiguration }
-        return try JSONDecoder().decode(StoredCircleConnection.self, from: data)
+        return try JSONDecoder().decode(type, from: data)
     }
 
     func save(_ value: StoredCircleConnection) throws {
+        try write(value)
+    }
+
+    func write<T: Encodable>(_ value: T) throws {
         let data = try JSONEncoder().encode(value)
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound {

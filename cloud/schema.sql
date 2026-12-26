@@ -1,0 +1,19 @@
+CREATE TABLE IF NOT EXISTS control (
+ id INTEGER PRIMARY KEY CHECK (id=1),
+ mode TEXT NOT NULL CHECK(mode IN ('shadow','live','paused')),
+ revision INTEGER NOT NULL DEFAULT 0,
+ state TEXT NOT NULL DEFAULT '{}',
+ report TEXT,
+ test_device TEXT
+);
+INSERT OR IGNORE INTO control(id,mode) VALUES(1,'shadow');
+CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS devices(
+ hash TEXT PRIMARY KEY,
+ token TEXT NOT NULL UNIQUE,
+ environment TEXT NOT NULL,
+ enabled INTEGER NOT NULL,
+ days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 365),
+ updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS test_results(at INTEGER NOT NULL, status INTEGER NOT NULL);

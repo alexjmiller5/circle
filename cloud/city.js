@@ -48,7 +48,8 @@ export async function cityAt(assets, { lat, lon, acc = 0 }) {
   // count, then one gzipped polygon. Inflate only plausible candidates.
   const buffer = await response.arrayBuffer();
   const view = new DataView(buffer);
-  let match = null;
+  let match = null,
+    town = null;
   for (let pos = 0; pos < buffer.byteLength;) {
     const west = view.getFloat64(pos, true),
       south = view.getFloat64(pos + 8, true);
@@ -63,8 +64,19 @@ export async function cityAt(assets, { lat, lon, acc = 0 }) {
     const stream = body.pipeThrough(new DecompressionStream("gzip"));
     const [place, shape] = await new Response(stream).json();
     const hit = contains(shape.coordinates, lon, lat, acc);
-    if (hit === null || (hit && match)) return null;
-    if (hit) match = place;
+    if (hit === null || (hit && (place.town ? town : match))) return null;
+    if (hit && place.town) town = place;
+    else if (hit) match = place;
+  }
+  if (town) {
+    delete town.town;
+    if (
+      match &&
+      (match.region !== town.region || match.countryCode !== town.countryCode)
+    )
+      return null;
+    if (match && match.city !== town.city) town.district = match.city;
+    match = town;
   }
   return match && { ...match, country: countries.of(match.countryCode) };
 }

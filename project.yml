@@ -18,6 +18,14 @@ targets:
     type: application
     supportedDestinations: [iOS, macOS]
     sources: [nudge/nudge]
+    info:
+      path: nudge/Circle-Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CirclePushHost: "$(CIRCLE_PUSH_HOST)"
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [circle-push]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.circle

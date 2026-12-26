@@ -13,6 +13,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     env:
+      CIRCLE_PUSH_HOST: ${{ vars.CIRCLE_PUSH_HOST }}
       ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
     steps:
       - uses: actions/checkout@v7.0.1

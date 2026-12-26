@@ -17,11 +17,14 @@ import shapely
 from shapely.geometry import shape
 
 
-def records(geometry, name, region, country):
+def records(geometry, name, region, country, town=False):
     if not country or not name or len(country) != 2 or not country.isalpha():
         return
     region = (region or "").removeprefix(country + "-") or None
-    place = json.dumps({"city": name, "region": region, "countryCode": country})
+    fields = {"city": name, "region": region, "countryCode": country}
+    if town:
+        fields["town"] = True
+    place = json.dumps(fields)
     for polygon in shapely.get_parts(geometry):
         if polygon.geom_type != "Polygon" or polygon.is_empty:
             continue
@@ -45,7 +48,19 @@ def places(path):
     if path.suffix == ".zip":
         with shapefile.Reader(str(path)) as reader:
             for item in reader.iterShapeRecords():
-                yield shape(item.shape), item.record.NAME, item.record.STUSPS, "US"
+                town = "COUSUBFP" in item.record.as_dict()
+                if town and (
+                    item.record.STUSPS not in {"CT", "MA", "ME", "NH", "RI", "VT"}
+                    or item.record.LSAD not in {"43", "25"}
+                ):
+                    continue
+                yield (
+                    shape(item.shape),
+                    item.record.NAME,
+                    item.record.STUSPS,
+                    "US",
+                    town,
+                )
         return
     batches = ds.dataset(path, format="parquet").to_batches(
         columns=["names.primary", "country", "region", "geometry"],
