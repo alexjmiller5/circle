@@ -44,7 +44,8 @@ function reader(env, cfg) {
       },
       body: body && JSON.stringify(body),
     });
-    if (!response.ok) throw Error("Circle source unavailable");
+    if (!response.ok)
+      throw Error(`Circle source unavailable (${response.status})`);
     return response.json();
   }
   async function rows(name) {

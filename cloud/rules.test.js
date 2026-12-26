@@ -95,10 +95,17 @@ test("the Worker rejects source redirects without forwarding the reader credenti
         [],
         1,
       ),
-    ).rejects.toThrow("Circle source unavailable");
+    ).rejects.toThrow("Circle source unavailable (302)");
     expect(calls).toBe(1);
     expect(mode).toBe("manual");
   } finally {
     globalThis.fetch = previous;
   }
+});
+
+test("Soma requests use the public Worker route", async () => {
+  const config = await Bun.file(
+    new URL("./wrangler.jsonc", import.meta.url),
+  ).json();
+  expect(config.compatibility_flags).toContain("global_fetch_strictly_public");
 });
