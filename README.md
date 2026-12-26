@@ -322,3 +322,18 @@ team ID (teamId) and base64 PKCS#8 DER key (privateKey). Keep the control
 row in shadow mode while verifying the signed app. If the collector stops,
 the last complete roster remains in effect. Only fresh friend observations
 can confirm nearby events. Saved-city arrivals also require fresh phone fixes.
+
+Use `uv run scripts/cloud_admin.py status` with operator access to inspect
+delivery mode, last evaluation and device count. Pipe the `invite` command
+directly to a trusted clipboard and open the link on the phone within ten
+minutes. With one registered phone in shadow mode, `test` queues one labeled
+notification for the next scheduled run. Confirm receipt on the phone.
+
+For cutover, stop the old sender and pass its protected state file to
+`stage --old-sender-stopped --snapshot PATH`. This converts the Swift timestamps,
+keeps the confirmed visits and reminder history, and verifies a read-back with
+cloud delivery paused. Use `activate` with the same arguments only after checking
+the staged result. The cloud reader uses an overlapping 30-minute window and
+per-person check IDs rather than continuing a provider cursor indefinitely.
+To roll back, pause the cloud sender first and reconcile intervening visits
+before enabling the old sender. Never copy the old device token file into CI.

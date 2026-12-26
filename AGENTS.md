@@ -150,10 +150,10 @@ outside cloud-synced folders. UI automation permissions are native user state.
 template. It reads `OP_SERVICE_ACCOUNT_TOKEN` (the `circle-ci` service account:
 read on the Circle vault and the approved shared Apple Signing vault). The
 `.env.tpl` and workflow `op://` refs are the bootstrap manifests. Signing uses
-the shared Apple Distribution certificate and Wildcard Ad Hoc Profile: the iOS
-app claims only its application identifier, team and default Keychain group. A
-capability a wildcard profile cannot carry (App Groups, push, iCloud) needs an
-app-specific profile first. The device is `Circle ENV/IOS_DEVICE_ID`, checked
+the shared Apple Distribution certificate and Circle's dedicated Ad Hoc
+profile with production push enabled. Keep the profile reference in Xcode
+build setting syntax so generation cannot capture the shell's default profile.
+The device is `Circle ENV/IOS_DEVICE_ID`, checked
 against the source and exported profiles.
 
 Each dispatch takes a per-dispatch public age recipient and uploads only the
