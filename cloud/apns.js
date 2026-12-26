@@ -55,7 +55,7 @@ export async function push(env, device, alert, transport = fetch) {
     "https://" + host + "/3/device/" + device.token,
     {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       headers: {
         authorization: "bearer " + (await provider(env.APNS)),
         "apns-topic": topic,

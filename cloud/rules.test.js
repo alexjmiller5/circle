@@ -71,3 +71,34 @@ test("hangouts survive collector failure and arrivals exclude the last complete 
   expect(run(t + 1900)).toEqual([]);
   expect(run(t + 7 * 86400)).toHaveLength(2);
 });
+
+test("the Worker rejects source redirects without forwarding the reader credential", async () => {
+  const { evaluate } = await import("./tick.js");
+  const previous = globalThis.fetch;
+  let calls = 0,
+    mode;
+  try {
+    globalThis.fetch = async (_, options) => {
+      calls++;
+      mode = options.redirect;
+      return Response.redirect("https://example.org", 302);
+    };
+    await expect(
+      evaluate(
+        {
+          CIRCLE_CONFIG: JSON.stringify({
+            hub: "https://example.invalid",
+            location: "location",
+          }),
+        },
+        {},
+        [],
+        1,
+      ),
+    ).rejects.toThrow("Circle source unavailable");
+    expect(calls).toBe(1);
+    expect(mode).toBe("manual");
+  } finally {
+    globalThis.fetch = previous;
+  }
+});

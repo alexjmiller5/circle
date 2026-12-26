@@ -21,6 +21,7 @@ test("APNs signs the right topic and isolates the sandbox without exposing names
     { environment: "development", token: "aa" },
     { name: "Sample", kind: "nearby" },
     async (url, r) => {
+      expect(r.redirect).toBe("manual");
       expect(new URL(url).host).toBe("api.sandbox.push.apple.com");
       expect(r.headers["apns-topic"]).toBe("org.example.app");
       expect(r.body).not.toContain("Sample");

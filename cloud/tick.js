@@ -35,7 +35,7 @@ function reader(env, cfg) {
   async function read(path, body) {
     const response = await fetch(cfg.hub + path, {
       method: body ? "POST" : "GET",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(12000),
       headers: {
         authorization: "Bearer " + env.CIRCLE_READER,
