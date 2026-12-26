@@ -261,3 +261,37 @@ search, layouts, back navigation, city modes, preference restoration, tracking,
 reach-out groups, reasons and settings, and gestures on macOS and iOS. An
 opt-in iOS simulator smoke opens each deep link through a synthetic contact
 card and captures a delivered reminder.
+
+## Offline city lookup for the cloud sender
+
+The cloud lookup works from a local copy of public maps. It makes no geocoding
+requests. The installed Mac sender continues to use Core Location until cutover.
+
+1. Get the US Census Bureau's [2024 national Places file at 1:500,000](https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_place_500k.zip).
+2. Download every Parquet part under `theme=divisions/type=division_area/`
+   from one [Overture Maps release](https://docs.overturemaps.org/getting-data/).
+   Use a separate input directory outside the checkout. The US uses Census
+   places because some US cities only appear as counties in Overture.
+3. Build into a fresh directory. Only use the output after a successful build.
+
+```sh
+uv run scripts/city_tiles.py "$ASSET_DIR/cities" "$INPUT_DIR/cb_2024_us_place_500k.zip" "$INPUT_DIR"/*.parquet
+```
+
+Pass the Worker's static asset binding rooted at `$ASSET_DIR` and the own
+location record to `cityAt(assets, {lat, lon, acc})` in `cloud/city.js`.
+Accuracy is in meters. The lookup reads one two-degree tile and decompresses
+only polygons whose bounds contain the fix. Missing coverage, overlapping
+places and uncertain edges return null. Treat that as unknown for both arrivals
+and departures. Asset errors must leave visit state untouched.
+
+These maps approximate boundaries. They do not guarantee worldwide city or
+district coverage. Local names may differ from the phone's display language.
+Do not substitute a nearest city. Refresh the assets together from a single
+release and repeat representative city and border checks before deployment.
+
+US source: [US Census Bureau cartographic boundaries](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html).
+Other localities: © OpenStreetMap contributors, Overture Maps Foundation.
+See [Overture attribution and source licenses](https://docs.overturemaps.org/attribution/)
+and the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
+Generated data stays outside source control.

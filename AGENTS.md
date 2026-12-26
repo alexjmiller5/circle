@@ -267,3 +267,10 @@ geocode results (misses retried after 7 days, failures never cached) and
 
 Use `just gen`, which resolves XcodeGen's real binary so its bundled settings
 presets are found. Direct invocation through the Nix profile symlink omits them.
+
+## Cloud city lookup
+
+`cloud/city.js` resolves own-location fixes using static boundary assets built
+by `scripts/city_tiles.py` (see README). A null result is unknown, never evidence
+of being away. Keep coordinate lookups offline. `just test` exercises the tile
+compiler and Worker reader together and runs the Bun geometry tests.

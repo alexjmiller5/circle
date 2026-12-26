@@ -9,6 +9,8 @@ check: gen
     xcodebuild -project Circle.xcodeproj -scheme Circle -destination '{{destination}}' -derivedDataPath '{{derived}}' CODE_SIGN_IDENTITY=- -jobs 2 build
 
 test:
+    bun test cloud
+    uv run --with pytest --with shapely==2.2.0 --with pyarrow==27.0.0 --with pyshp==3.2.0 python -m pytest scripts/city_tiles_test.py
     swift test --jobs 2 --scratch-path '{{derived}}/SwiftPM'
     uv run --with pytest pytest tests/ scripts/sign_ios_test.py scripts/ios_workflow_test.py scripts/ota_install_test.py
 
