@@ -16,14 +16,14 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: bun test cloud
       - run: uv run --with pytest --with shapely==2.2.0 --with pyarrow==27.0.0 --with pyshp==3.2.0 python -m pytest scripts/city_tiles_test.py
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: maps
         with:
           path: ${{ runner.temp }}/assets/cities
           key: boundaries-${{ hashFiles('scripts/build-map.sh', 'scripts/city_tiles.py') }}
       - run: bash scripts/build-map.sh
         if: steps.maps.outputs.cache-hit != 'true'
-      - uses: 1password/load-secrets-action@v2
+      - uses: 1password/load-secrets-action@v5
         with:
           export-env: true
         env:
