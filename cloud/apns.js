@@ -38,14 +38,6 @@ export async function push(env, device, alert, transport = fetch) {
       name + " is nearby",
       "Find My showed a friend in your area. Distance unknown.",
     ],
-    arrival: [
-      hideNames ? "Time for a hangout" : "Make plans with " + name + "?",
-      "Someone on your arrival list is based in this area.",
-    ],
-    hangout: [
-      hideNames ? "Time for a hangout" : "Hang out with " + name + "?",
-      "Someone you want to see often is in your city.",
-    ],
   }[alert.kind];
   const host =
     device.environment === "development"

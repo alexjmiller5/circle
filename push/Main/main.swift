@@ -12,11 +12,9 @@ circle-push - Circle's nearby-alert push service.
     circle-push test     push one clearly labeled test notification to every registered device
 
 Required: --hub URL --hub-token-cmd CMD --apns-key-cmd CMD --team-id ID --key-id ID --topic BUNDLE_ID
-          --checks-stream NAME --location-stream NAME --bindings FILE (JSON: people {id,name,deleted[,hangoutCadence]},
-          optional locations {id,person,city,country,end,deleted} and hangouts {id,date,people,deleted} for hangout reminders)
+          --checks-stream NAME --location-stream NAME --bindings FILE (JSON: people {id,name,deleted})
 Optional: --state-dir DIR (default ~/Library/Application Support/circle-push) --listen-port N (default 8787)
           --allowed-login LOGIN (repeatable; tailnet users who may register a phone) --interval SECONDS (default 120)
-          --find-my-roster FILE (current JSON map from source keys to People IDs, for arrival reminders)
           --hide-names (lock-screen privacy: no names or places in alerts)
           --allow-tailnet-owner (also accept this machine's tailnet owner; --tailscale PATH, default tailscale)
 Secrets arrive only through the commands' stdout (the APNs key as its .p8 text or base64 of it).
@@ -24,6 +22,7 @@ Secrets arrive only through the commands' stdout (the APNs key as its .p8 text o
 
 func parseArguments() -> (mode: String, options: [String: [String]], flags: Set<String>) {
     var arguments = Array(CommandLine.arguments.dropFirst())
+    // Any other `--name value` pair is accepted, so arguments an installed launch agent still passes do not stop the service.
     guard let mode = arguments.first, ["run", "test"].contains(mode) else { print(usage); exit(64) }
     arguments.removeFirst()
     var options: [String: [String]] = [:], flags = Set<String>()
@@ -162,14 +161,7 @@ do {
     try bindings.validate()
 } catch { FileHandle.standardError.write(Data("--bindings is not a valid bindings file\n".utf8)); exit(64) }
 let evaluator = NearbyEvaluator(hub: hub, checksStream: option("--checks-stream"), locationStream: option("--location-stream"),
-                                bindings: bindings, geocode: { await geocoder.place($0, $1) },
-                                findMyIDs: {
-    guard let path = options["--find-my-roster"]?.last,
-          let bytes = try? Data(contentsOf: URL(fileURLWithPath: path)), bytes.count <= 65_536,
-          let roster = try? JSONDecoder().decode([String: String].self, from: bytes),
-          !roster.isEmpty, roster.values.allSatisfy({ !$0.isEmpty }) else { return nil }
-    return Set(roster.values)
-}, historyDays: {
+                                bindings: bindings, geocode: { await geocoder.place($0, $1) }, historyDays: {
     registry.load().map { $0.nearbyAlerts ?? NearbyAlertPreferences() }
         .filter(\.enabled).map(\.minimumDays).max()
 })
@@ -190,15 +182,7 @@ func evaluateForever() async -> Never {
                     let text = NearbyAlerts.notification(alert, name: name, settings: settings)
                     results.merge(await push(title: text.title, body: text.body, nearbyAlert: alert), uniquingKeysWith: +)
                 }
-                for nudge in step.nudges {
-                    let text = HangoutNudges.notification(nudge, hideNames: settings.hideNames, now: Date(), calendar: .current)
-                    results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
-                }
-                for arrival in step.arrivals {
-                    let text = arrival.notification(hideNames: settings.hideNames)
-                    results.merge(await push(title: text.title, body: text.body), uniquingKeysWith: +)
-                }
-                log(["alerts": step.alerts.count, "hangouts": step.nudges.count, "arrivals": step.arrivals.count, "push": results, "devices": registry.load().count])
+                log(["alerts": step.alerts.count, "push": results, "devices": registry.load().count])
             })
         } catch {
             log(["error": "\(error)"])

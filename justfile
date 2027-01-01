@@ -27,9 +27,5 @@ ota ipa="build/Circle.ipa":
     ./scripts/ota-install.py "{{ipa}}"
 
 # --- project-specific ---
-calls *ARGS:
-    uv run scripts/call_log.py {{ARGS}}
-
-# --- project-specific ---
 cf-setup:
     uv run scripts/cf-setup.py

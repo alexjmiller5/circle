@@ -38,25 +38,48 @@ public struct CircleProjectionTable: Codable, Sendable {
     }
 }
 
+/// A service-owned create-only policy named by the enrollment profile.
+struct CircleCreationBinding: Codable, Sendable {
+    struct Policy: Codable, Sendable {
+        let id: String
+        let revision: String
+    }
+    let policy: Policy
+    let namespace: String
+    let sourceKind: String
+
+    func validate() throws {
+        guard policy.id.range(of: "^[a-z][a-z0-9_-]{0,63}$", options: .regularExpression) != nil,
+              policy.revision.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
+              namespace.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil,
+              !sourceKind.isEmpty else { throw CircleConnectionError.invalidConfiguration }
+    }
+}
+
 struct CirclePeopleBindings: Codable, Sendable {
+    static let summaryKeys: Set<String> = ["id", "person", "channel", "lastSent", "lastReceived", "lastAnsweredCall",
+        "lastAnsweredSeconds", "lastCall", "sent", "received", "callsAnswered", "callsMissed", "coverageStart",
+        "coverageEnd", "refreshed", "review", "updated", "deleted"]
+    static let importKeys: Set<String> = ["id", "source", "instance", "coverage", "reason", "firstEvent", "completed", "updated", "deleted"]
+    static let contactKeys: Set<String> = ["id", "person", "platform", "source", "deleted"]
+    static let hangoutKeys: Set<String> = ["id", "date", "people", "deleted"]
+
     let people: CircleProjectionTable
     let relations: CircleProjectionTable
     let locations: CircleProjectionTable
     /// Optional so a profile without photo access stays valid.
     var photos: CircleProjectionTable? = nil
-    /// Contact history: summaries and imports arrive together; address-book links need them.
+    // Circle reads none of these five, nor the people hangoutCadence/updated/hub fields. They stay
+    // validated and in `scopes` because the grants must match the enrolled profile exactly until a leaner profile is enrolled.
     var summaries: CircleProjectionTable? = nil
     var imports: CircleProjectionTable? = nil
     var contacts: CircleProjectionTable? = nil
-    /// Logged hangouts; read beside contact history.
     var hangouts: CircleProjectionTable? = nil
-    /// Create-only policy for logging a hangout from Circle.
     var hangoutLog: CircleCreationBinding? = nil
 
     var circleDefinitions: CircleProjectionTable? = nil
 
-    /// Cadence edits need the row revision beside the column.
-    var cadenceEditable: Bool { ["hangoutCadence", "updated", "hub"].allSatisfy { people.fields[$0] != nil } }
+    private var cadenceEditable: Bool { ["hangoutCadence", "updated", "hub"].allSatisfy { people.fields[$0] != nil } }
 
     func validate() throws {
         try people.validate(keys: ["id", "name", "deleted"], optional: ["circles", "circleIDs", "hangoutCadence", "updated", "hub"])
@@ -74,10 +97,10 @@ struct CirclePeopleBindings: Codable, Sendable {
         try locations.validate(keys: ["id", "person", "city", "country", "start", "end", "deleted"])
         try circleDefinitions?.validate(keys: CircleDefinition.keys)
         try photos?.validate(keys: ["id", "person", "platform", "key", "sha256", "fetched", "updated", "deleted"], files: true)
-        try summaries?.validate(keys: CommunicationHistoryReader.summaryKeys)
-        try imports?.validate(keys: CommunicationHistoryReader.importKeys)
-        try contacts?.validate(keys: CommunicationHistoryReader.contactKeys)
-        try hangouts?.validate(keys: CommunicationHistoryReader.hangoutKeys)
+        try summaries?.validate(keys: Self.summaryKeys)
+        try imports?.validate(keys: Self.importKeys)
+        try contacts?.validate(keys: Self.contactKeys)
+        try hangouts?.validate(keys: Self.hangoutKeys)
         guard (summaries == nil) == (imports == nil), contacts == nil || summaries != nil, hangouts == nil || summaries != nil else {
             throw CircleConnectionError.invalidConfiguration
         }
@@ -141,14 +164,8 @@ struct CirclePeopleBindings: Codable, Sendable {
             if byID, let circleLabels { circles = circles.compactMap { circleLabels[Data($0.utf8)] } }
             // Multiple distinct current claims are ambiguity, never an arbitrary winner.
             let base = bases[id]?.count == 1 ? bases[id]?.first : nil
-            var revision: GraphRowRevision?
-            if cadenceEditable, let updated = try string(row, "updated"), let hub = try string(row, "hub") {
-                revision = GraphRowRevision(updatedAt: updated, hubAt: hub)
-            }
             return GraphPerson(id: id, name: name, circles: circles, baseCity: base?.city, baseCountry: base?.country,
-                               residences: histories[id], photos: pictures[id],
-                               hangoutCadence: self.people.fields["hangoutCadence"] == nil ? nil : try string(row, "hangoutCadence"),
-                               revision: revision)
+                               residences: histories[id], photos: pictures[id])
         }
         let edges = try active(relations.rows(relationData)).map { row in
             GraphRelation(personID: try string(row, "person", required: true)!,

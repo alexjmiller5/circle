@@ -7,29 +7,9 @@ a half-height sheet otherwise, and one bottom-right menu per tab (layout,
 grouping and display options, then Refresh and Connection). It supports focus
 history, group selection, base/current city distinctions, finger-tracking pan
 with momentum, zoom down to 1%, Fit graph for the full layout, pointer-only
-node dragging (macOS) and saved display preferences. Circle-local tracking and per-person reach-out settings persist
-by profile. Normal launch offers native read-only People enrollment; `--preview-graph`
-explicitly opens synthetic data, including synthetic contact history.
-The Reach out tab reads the service's maintained communication summaries and
-import coverage (never streams or source apps): per person, best-of across
-channels for last sent message, last answered call and last received message.
-The default clock resets on a sent direct message, an answered direct call or
-a logged hangout (the optional `hangouts` binding: newest past day per person,
-counted at local noon; same-city hangout reminders come from `circle-push`); incoming-only activity is
-shown but resets only when enabled per person. Groups: Due now (elapsed past
-cadence), Not contacted in 1 month, Not contacted in 3 weeks, History unknown,
-Snoozed, In touch, each row with its reason. Missing history or no qualifying
-event in coverage is Unknown, never "never contacted"; partial import coverage
-and separate latest history summary and app fetch times are shown. Message,
-Call, WhatsApp and FaceTime open the app's own scheme with fallbacks (macOS `imessage:` then `sms:`, `tel:`
-then `facetime-audio:`; WhatsApp `whatsapp://` then `https://wa.me/`); the
-number or email is read from this device's Contacts at tap time (confirmed
-address-book link first, else a name match with a chooser), never stored.
-Opening a compose view never counts as contact. Reminders are local
-notifications, off by default and enabled per person, with quiet hours,
-lock-screen name hiding, a Snooze action and no push server; a request id
-names the person and its due or snooze moment, and a ledger keeps a delivered
-reminder from repeating.
+node dragging (macOS) and saved display preferences. Normal launch offers
+native People enrollment; `--preview-graph` explicitly opens synthetic data.
+The tabs are Explorer and Map.
 City-only visit logic requires two fresh checks at least five minutes apart
 for arrival and departure, and emits one candidate per confirmed visit. It
 persists per person/profile, including the most recent fresh, confirmed
@@ -70,29 +50,14 @@ builds carry `aps-environment` (needs Circle's own Ad Hoc profile with Push,
 never the wildcard). `nix/push-package.nix` builds it with Swift 6 from this
 flake's own nixpkgs; `nix/darwin-module.nix` is `services.circle-push`.
 `circle-push test` sends a labeled test notification to every registered phone.
-Its `--bindings` JSON names the user's tables (people with optional
-`hangoutCadence`, locations, hangouts); with all three it also sends same-city
-hangout reminders (`Hangouts.swift`: every 30 min, 10:00-20:00, cadence passed
-since the newest logged hangout, single current base equal to your city, once
-per cadence period; state `hangoutReminded` is optional so older state files load).
-The optional `arrivalReminders` projection (id, person, city, country, deleted)
-provides a separate opt-in list. A null city uses a single current People base;
-an explicit city and optional country override the reminder destination only.
-`--find-my-roster` supplies the current Find My IDs and excludes them from this
-path. Missing or unreadable roster input suppresses arrival reminders.
-Two distinct fresh own-location fixes five minutes apart confirm a city visit.
-The service persists evaluation state before sending pushes. A failed save
-leaves the previous state in memory for retry. The confirmed city persists
-across restarts, and only a confirmed different city rearms the visit. Arrival
-text describes saved bases and respects name hiding.
+Its `--bindings` JSON names the user's people table (id, name, deleted), read
+only to name the friend in an alert. Other tables in an installed bindings
+file, a people `hangoutCadence` field, unknown `--name value` arguments and
+extra keys in `state.json` are accepted and ignored. The service persists
+evaluation state before sending pushes; a failed save leaves the previous
+state in memory for retry.
 
-Writes from the app (profile `circle-editor-v2`): the person's `hangoutCadence`
-through a revision-checked `tables:patch` (needs `updated`/`hub` beside it) and
-logged hangouts through the create-only `hangoutLog` policy (`Editor.swift`;
-target id = UUIDv5(namespace, ["v1", sourceKind, sourceId, 0]), one source id
-per tap so a retry settles as existing). A people table with an enforced
-invariant that reads another table makes the hub refuse every narrow patch on
-it ("insufficient scope"); creates on `hangouts` are unaffected.
+The app makes no writes to the service.
 The Map tab pins each person with exactly one current base (city-level,
 geocoded on device) with their photo; one pin per city, merged with nearby
 cities while they would overlap on screen (Mercator distance at the settled
@@ -101,8 +66,7 @@ menu shows or hides Map Details. The panel starts closed and opens below the
 map on narrow screens or beside it on wide screens. The panel filters pins by
 circle, lists met-where groups and opens person details: circles, base history,
 hometown (Unknown: no granted column carries it), presence (Unknown until the
-collector feed is connected) and the newest photo per platform, followed by
-the person's reach-out sections. Current presence is not implemented. Never imply preview data is live.
+collector feed is connected) and the newest photo per platform. Current presence is not implemented. Never imply preview data is live.
 
 ## Build and verification
 
@@ -115,20 +79,13 @@ shipped identity, never renamed.
 
 - `just gen`: regenerate the Xcode project.
 - `just check`: locally signed native build; no installation or deployment.
-- `just test`: pure Swift graph/state tests, Python call-reader tests and the
-  signing helper/workflow regressions.
+- `just test`: cloud admin and Worker tests, the tile compiler, pure Swift
+  graph/state and push-service tests and the signing helper/workflow regressions.
 - `just test-ui`: XCUITest flows on `CIRCLE_DESTINATION` (default macOS; the
   mini's locked console cannot enable macOS UI automation, so run the iOS
   simulator there).
-  `ReachOutSmokeUITests` is an opt-in iOS simulator smoke
-  (`TEST_RUNNER_CIRCLE_SMOKE=1`, after `xcrun simctl privacy <udid> grant
-  contacts` for `com.example.circle` and its `.uitests.xctrunner`): it creates
-  and removes one synthetic contact card, opens each deep link, checks the
-  fallbacks and screenshots a delivered reminder. XCUITest cannot query system
-  banners; the attached screen captures show them.
 - `just run --preview-graph`: launch synthetic Mac preview.
 - `just run`: launch unconnected Mac app.
-- `just calls --help`: existing call-history CLI.
 - `just ota <ipa>`: add a verified Ad Hoc IPA to this Mac's shared tailnet
   install page (`https://<tailnet name>/install/`, listed `OTA_TTL_HOURS`,
   default 48; a newer build replaces the app's entry). `scripts/ota-install.py`
@@ -165,28 +122,24 @@ keep them in sync with it. Never print signing values or device identifiers.
 ## Source map
 
 - `nudge/nudge/Graph/`: graph values, layouts, preferences, native enrollment, bounded HTTP reads,
-  secure Keychain storage and private cache. `CommunicationHistory.swift`:
-  summary/import/address-book-link reader; `ReachOut.swift`: assessment,
-  groups and reasons; `ReachOutReminders.swift`: reminder plan, quiet hours and
-  ledger reconciliation; `ContactLinks.swift`: Contacts matching and URLs. `PeopleMap.swift`: map pins and
+  secure Keychain storage and private cache. `PeopleProjection.swift`: the
+  profile bindings, their exact grants and the graph projection. `PeopleMap.swift`: map pins and
   clusters, geocode cache, photo choice, thumbnails and the content-addressed photo
   cache. `NearbyAlerts.swift`: collector records, city-only area rule, freshness
   and alert text over `NearbyVisits.swift`.
 - `nudge/nudge/`: native views and explicit synthetic development fixture.
-  `ReachOutModel.swift` (per-profile settings, notification scheduling and the
-  Snooze action), `ReachOutView.swift`, `ContactActions.swift` (Contacts
-  access and URL opening), `CircleChrome.swift` (shared avatar thumbnails and
-  the bottom-right menu), `NearbyAlertsView.swift` (alerts server setting,
-  APNs token registration, app delegate). `PreviewGraph.swift` serves
+  `CircleChrome.swift` (shared avatar thumbnails and the bottom-right menu),
+  `NearbyAlertsView.swift` (alerts server setting, APNs token registration,
+  app delegate and the notification delegate that shows an alert while Circle
+  is open). `PreviewGraph.swift` serves
   generated portraits to the explicit preview only.
 - `push/`: the nearby-alert push service (see above); `nix/`: its package and
   nix-darwin module.
 - `GraphTests/`: Swift Testing, including large graphs and invalid preferences.
 - `nudge/nudgeUITests/`: real native interactions through XCTest.
-- `scripts/call_log.py`, `tests/`: read-only call reader, scoped event identity,
-  observed coverage and synthetic SQLite/WAL fixtures. `flake.nix` packages
-  `circle-calls` without requiring a checkout at runtime. Unknown source flags
-  stay unknown; local inventory is not proof of complete history.
+- `cloud/`: the Worker sender and its tests; `scripts/`: operator, signing,
+  install-page and map-asset tools; `tests/`: project and secrets checks.
+  `flake.nix` packages `circle-push`.
 
 Keep canonical identity and recorded direction. Shared circles never imply
 friendship. Explorer’s Family grouping derives connected components from parent,
@@ -227,22 +180,23 @@ preview preferences use a separate key from connected profiles.
 
 ## People service boundary
 
-Circle is a dedicated Soma consumer through its supported API (reads, plus the
-two narrow writes above).
+Circle is a dedicated Soma consumer through its supported API and only reads.
 The service owns the `circle-editor-v2` profile and its `circle.reader` table/column
 bindings; personal schema and values never ship in this repo. The reader
 requires exactly the grants `CirclePeopleBindings.scopes` derives: projected
 columns for people, relations, locations and the optional photos binding, the
-optional history bindings (`summaries` and `imports` together, `contacts` for
-address-book links, `hangouts` for logged hangouts), the optional relations
-`introducer` field, plus one `files:read:<prefix>` per photo binding `files`
-prefix (live: 56 columns, `photos/people/` and `photos/records/`, 58 grants). History reads are
-the full summary table, imports by equality on source (newest live run per
-source decides its coverage) and links by equality on the address-book
-platform; tombstones are dropped. A failed history read keeps the last
-history beside a fresh People graph. Photos are requested only for keys under a granted prefix;
+optional relations `introducer` field, plus one `files:read:<prefix>` per
+photo binding `files` prefix. The enrolled profile also binds tables and
+grants Circle does not use: `summaries`, `imports`, `contacts`, `hangouts`,
+the `hangoutLog` create policy and the people `hangoutCadence`, `updated` and
+`hub` fields (a `tables:patch` grant on the cadence column). Circle never
+reads those tables or writes, but `CirclePeopleBindings` must keep decoding,
+validating and deriving exactly those grants, or the exact-grant check against
+the enrolled profile fails and the connection is refused. Drop them from the
+bindings only together with enrolling a leaner profile. The people read still
+requests every bound people column. Photos are requested only for keys under a granted prefix;
 other keys show as stored outside Circle's access without a request. No broad
-token, schema pull, replica sync, other writes or streams follow from that grant. Each device enrolls its own credential
+token, schema pull, replica sync or streams follow from that grant. Each device enrolls its own credential
 and keeps it in native Keychain storage. Service rotation/revision changes
 require explicit reenrollment, never a wider fallback.
 
@@ -281,11 +235,12 @@ The cloud workflow deploys the Circle Worker, its static map assets and two-minu
 trigger on main. Circle owns the D1 database and the Worker. Run `just cf-setup`
 under operator access to initialize the schema. CI has Individual Workers Editor
 for Circle only. Soma is accessed through a dedicated read-only client with
-the two stream grants and the projected columns named by CIRCLE_CONFIG. No
+the two stream grants and the people columns named by CIRCLE_CONFIG (other
+bindings, `zone` and extra saved-state keys there are ignored). No
 provider credential goes to the phone.
 
 The control row starts in shadow mode. A shadow evaluation may store its
-own visit state but cannot send reminders. A single explicitly requested
+own visit state but cannot send alerts. A single explicitly requested
 test targets one registered device. Keep the Mac sender active until the
 phone test is confirmed. Never enable two live senders. Preserve the Mac
 snapshot and verify the imported visits before activating cloud delivery.

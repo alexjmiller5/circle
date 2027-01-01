@@ -1,5 +1,5 @@
 import { cityAt } from "./city.js";
-import { observe, reminders, roster, relation, fresh } from "./rules.js";
+import { observe, relation, fresh } from "./rules.js";
 
 export async function tick(env, evaluate, send) {
   const db = env.DB;
@@ -147,7 +147,6 @@ export async function evaluate(env, state, devices, now) {
     at: now,
     mapped: !!place,
     checks: null,
-    roster: state.roster?.length ?? 0,
   };
   const alerts = [];
   if (!place) return { alerts, report };
@@ -161,11 +160,6 @@ export async function evaluate(env, state, devices, now) {
           String(a.source_check_id).localeCompare(String(b.source_check_id)),
       );
     report.checks = checks.length;
-    const ids = roster(checks);
-    if (ids) {
-      state.roster = ids;
-      report.roster = ids.length;
-    }
     const nearby = observe((state.watch ??= {}), checks, place, now);
     const days = Math.max(
       0,
@@ -184,27 +178,11 @@ export async function evaluate(env, state, devices, now) {
   } catch {
     report.checks = null;
   }
-  const hangoutsDue = now - (state.hangoutCheckedAt ?? 0) >= 1800;
-  const arrivalsDue =
-    state.roster?.length &&
-    fix.tst <= now &&
-    now - fix.tst <= 900 &&
-    fix.tst > (state.arrivalWatch?.lastFix ?? 0);
-  if (!hangoutsDue && !arrivalsDue && !alerts.length) return { alerts, report };
-  const rows = { people: await source.rows("people") };
-  if (hangoutsDue || arrivalsDue) {
-    rows.locations = await source.rows("locations");
-    if (hangoutsDue) rows.hangouts = await source.rows("hangouts");
-    if (arrivalsDue) {
-      try {
-        rows.arrivalReminders = await source.rows("arrivalReminders");
-      } catch {
-        report.arrivalsUnavailable = true;
-      }
-    }
-    alerts.push(...reminders(state, rows, place, fix.tst, now, cfg.zone));
-  }
-  const names = new Map(rows.people.map((p) => [p.id, p.name]));
+  if (!alerts.length) return { alerts, report };
+  // CIRCLE_CONFIG may still bind other tables; only people is read.
+  const names = new Map(
+    (await source.rows("people")).map((p) => [p.id, p.name]),
+  );
   for (const alert of alerts) alert.name = names.get(alert.id) || "Someone";
   report.count = alerts.length;
   return { alerts, report };

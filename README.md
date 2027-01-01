@@ -1,6 +1,6 @@
 # Circle
 
-A native iOS and macOS app for exploring your people and staying in touch.
+A native iOS and macOS app for exploring your people, with alerts when a friend is nearby.
 
 The current native explorer has three layouts: **Constellation**, **Pathways**
 and **Orbits**, drawn full screen with profile photos on the people. Search for a
@@ -8,31 +8,29 @@ person, focus a group, follow recorded introductions, return to a previous
 selection, swipe to pan (a flick keeps gliding), pinch or use zoom buttons, and
 drag nodes with a pointer on the Mac. The small menu in the bottom-right corner
 holds layout, grouping and display options, plus Refresh and Connection.
-Display preferences persist locally. Reduced Motion is respected. Track people
-locally for the reach-out list, set separate contact and hangout cadences,
-priority, qualifying interactions, reminder preferences and snooze. Unknown
-history stays explicit. Preview preferences are isolated from connected data.
+Display preferences persist locally. Reduced Motion is respected. Preview
+preferences are isolated from connected data.
 
-Normal launch offers a read-only People connection through browser-approved
+Normal launch offers a People connection through browser-approved
 Soma enrollment. A complete refresh replaces the graph; failed refreshes
 preserve its private offline copy. The **Map** tab pins people at their single
 current base with their photo, groups everyone in one city (and in cities that
 would overlap at the current zoom) under one pin that opens a chooser, filters
 by circle and groups circles as where you met. A person
 sheet shows circles, base history, hometown, presence and the newest profile
-photo per platform, then the person's reach-out history and settings. **Current
+photo per platform. **Current
 presence and hometown are not connected yet.** The development preview
-contains only explicitly labeled synthetic people, locations and contact history. Shared circle
+contains only explicitly labeled synthetic people and locations. Shared circle
 membership does not imply friendship; residence and current presence are shown
 separately, with missing facts marked Unknown.
 
 ## Development
 
-Requires macOS, Xcode, XcodeGen, Swift, uv and just. No external Swift packages.
+Requires macOS, Xcode, XcodeGen, Swift, uv, Bun and just. No external Swift packages.
 The app targets iOS 17 and macOS 14 or later.
 
 ```sh
-just test                    # graph logic and call-reader fixtures
+just test                    # graph, push service, Worker and script tests
 just check                   # Mac build
 just run --preview-graph     # synthetic Mac explorer
 just run                     # normal connection screen
@@ -93,7 +91,7 @@ and its GitHub secret come from `op-project-bootstrap .env.tpl --repo <owner>/ci
 ## Connect People
 
 Enter your Soma hub's HTTPS origin and choose **Connect to People**.
-Open the approval link and verify its code and read-only grants. Circle keeps
+Open the approval link and verify its code and grants. Circle keeps
 its generated device credential in the native Keychain. The operator configures
 `circle-editor-v2`; customers never enter table names or an operator token.
 
@@ -101,12 +99,15 @@ The service-owned `circle.reader` configuration binds the logical people,
 relations, locations and optional photos fields documented in
 `CirclePeopleBindings`. Its column grants cover identity, display name,
 circles, directed relationships, residence claims, photo records and
-tombstones; photo bytes come only from the configured file prefixes. It grants
-no writes, messages, streams, schema or replica synchronization. Circle checks the canonical Life
+tombstones; photo bytes come only from the configured file prefixes. The
+operator's profile may bind and grant more than that; Circle requires the
+session to hold exactly the profile's grants and uses only the ones above. It
+never writes. No messages, streams, schema or replica synchronization follow
+from the grant. Circle checks the canonical Life
 Core enrollment policy, exact grants and profile revision before reading.
 
 Choose **My person record** to anchor your graph without guessing identity.
-Tracking, cadence and graph preferences are local to the connected profile.
+Graph preferences are local to the connected profile.
 Residence is separate from presence; conflicting current residence claims stay
 unknown. Same-named cities in different countries remain separate.
 
@@ -136,34 +137,6 @@ through the connection's own credential, verified against their SHA-256 and
 cached by it; a photo stored outside the granted folders is labelled rather
 than requested. A flat map cannot frame people on opposite sides of the world
 at once; pan to see the rest.
-
-## Reach out
-
-The **Reach out** tab reads the service's maintained per-person, per-channel
-communication summaries (iMessage, SMS, RCS, phone, FaceTime audio and video,
-WhatsApp) and the import runs behind them. For each person it takes the newest
-sent message, answered call and received message across channels. By default
-a sent direct message, an answered direct call or a logged hangout resets the
-clock; received messages are shown and reset it only if you choose. People are
-grouped as Due now, Not contacted in 1 month, Not contacted in 3 weeks, History
-unknown, Snoozed and In touch, each with the reason: time since the last
-qualifying contact, cadence and due date, priority, snooze, and any newer
-incoming message. No qualifying event in the known history is shown as
-unknown, never as "never contacted", with each import's coverage (complete or
-partial, and why) and the last refresh time.
-
-Message, Call, WhatsApp and FaceTime open that app. The phone number or email
-comes from this device's Contacts when you tap: the person's linked address
-card first, otherwise a name match you choose from. Nothing is stored, and
-opening a conversation never counts as contact. When an app is missing, Circle
-tries its fallback (WhatsApp's web link, FaceTime audio for calls on the Mac)
-and otherwise says so.
-
-Reminders are local notifications, off until you enable them for a person.
-Quiet hours delay them, an option hides names on the lock screen, and Snooze
-for a week works from the notification. A fresh qualifying contact replaces a
-pending reminder; a delivered one is not repeated. Hangouts have no recorded
-source yet, so the hangout cadence has no due date.
 
 ## City-only arrival confirmation
 
@@ -199,9 +172,7 @@ services.circle-push = {
   teamId = "ABCDE12345"; keyId = "KEY1234567";
   checksStream = "friend_city_checks"; locationStream = "location";
   bindings = {   # your table and column names
-    people = { table = "people"; fields = { id = "id"; name = "name"; deleted = "deleted_at"; hangoutCadence = "hangout_cadence"; }; };
-    locations = { table = "person_locations"; fields = { id = "id"; person = "person_id"; city = "city"; country = "country"; end = "end"; deleted = "deleted_at"; }; };
-    hangouts = { table = "hangouts"; fields = { id = "id"; date = "date"; people = "person_ids"; deleted = "deleted_at"; }; };
+    people = { table = "people"; fields = { id = "id"; name = "name"; deleted = "deleted_at"; }; };
   };
   # allowTailnetOwner = true;                # this Mac's tailnet owner may register a phone (default)
   # allowedLogins = [ "bob@example.com" ];    # anyone else on the tailnet
@@ -210,29 +181,8 @@ services.circle-push = {
 ```
 
 The hub token needs exactly `streams:read:<checks>`, `streams:read:<location>`
-and read on every column named in `bindings`. With the cadence, locations and
-hangouts bindings it also sends same-city hangout reminders: every 30 minutes,
-between 10:00 and 20:00, a person whose cadence has passed since the newest
-logged hangout and whose single current base is the city you are in, at most
-once per cadence period. For a separate saved-city arrival list, add a binding such as:
-
-```nix
-services.circle-push = {
-  findMyRosterFile = "/path/to/current-find-my-roster.json";
-  bindings.arrivalReminders = {
-    table = "circle_arrival_reminders";
-    fields = { id = "id"; person = "person_id"; city = "override_city";
-               country = "override_country"; deleted = "deleted_at"; };
-  };
-};
-```
-
-Each active row opts one person in. An empty city uses their single current
-People base. The roster file is a JSON object mapping source keys to People
-IDs. The service re-reads it and skips arrival reminders if it cannot load
-the roster. A confirmed entry sends once per city visit, independently of
-hangout cadence. The hub credential needs read access to the five arrival
-columns in the binding.
+and read on every people column named in `bindings`. Other entries in an
+existing bindings value are accepted and ignored.
 
 The APNs key is a Circle-only
 .p8 key (stored as base64 or PEM). Then, in the iPhone app: Connection, enter the
@@ -243,24 +193,14 @@ Circle needs an observation to measure the time apart, and will send at most
 one alert per confirmed visit. Preferences apply to this phone.
 `circle-push test ...` (same flags) sends a labeled test push.
 
-## Call history utility
-
-The read-only macOS SQLite utility is available via `just calls` and as an
-installable `circle-calls` package (`nix build .#circle-calls`).
-See [its usage and Full Disk Access requirements](scripts/README.md).
-Its output contains private contact metadata and must stay outside git.
-
 ## Verification
 
-Pure Swift tests cover the summary reader (tombstones, identity, coverage),
-reset rules, unknown coverage, groups and reasons, calendar cadence, reminder
-planning with a fixed clock, quiet hours, deep links, preference isolation, relationship direction, overlapping groups, unknown
+Pure Swift tests cover the profile bindings and their exact grants, relationship direction, overlapping groups, unknown
 locations, focus restoration, cyclic/disconnected graphs, 1,500-person layouts,
-validated preferences and camera bounds. UI tests cover normal/preview launch,
-search, layouts, back navigation, city modes, preference restoration, tracking,
-reach-out groups, reasons and settings, and gestures on macOS and iOS. An
-opt-in iOS simulator smoke opens each deep link through a synthetic contact
-card and captures a delivered reminder.
+validated preferences, camera bounds, the nearby visit rules and the push
+service. UI tests cover normal/preview launch, search, layouts, back
+navigation, city modes, preference restoration, the map and gestures on macOS
+and iOS.
 
 ## Offline city lookup for the cloud sender
 
@@ -304,7 +244,7 @@ CF_PROVISION_TOKEN for operator setup. The setup command creates the database
 and a non-sending Worker when absent and applies the idempotent schema. The
 project provisioner creates a deployment token scoped to the existing Worker
 and a separate Soma reader using CIRCLE_CONFIG (hub, checks, location, zone,
-topic, optional hideNames, and the same bindings as the Mac). The workflow
+topic, optional hideNames, and the same people binding as the Mac). The workflow
 builds public map assets including Census county subdivisions for New England
 towns and deploys in shadow mode by default. Set CIRCLE_PUSH_HOST in the
 build environment for local signed builds too.
@@ -319,9 +259,8 @@ available on the Mac during testing.
 
 Cloud delivery requires an APNS secret containing the Apple key ID (keyId),
 team ID (teamId) and base64 PKCS#8 DER key (privateKey). Keep the control
-row in shadow mode while verifying the signed app. If the collector stops,
-the last complete roster remains in effect. Only fresh friend observations
-can confirm nearby events. Saved-city arrivals also require fresh phone fixes.
+row in shadow mode while verifying the signed app. Only fresh friend
+observations can confirm nearby events.
 
 Use `uv run scripts/cloud_admin.py status` with operator access to inspect
 delivery mode, last evaluation and device count. Pipe the `invite` command
@@ -331,7 +270,7 @@ notification for the next scheduled run. Confirm receipt on the phone.
 
 For cutover, stop the old sender and pass its protected state file to
 `stage --old-sender-stopped --snapshot PATH`. This converts the Swift timestamps,
-keeps the confirmed visits and reminder history, and verifies a read-back with
+keeps the confirmed visits, and verifies a read-back with
 cloud delivery paused. Use `activate` with the same arguments only after checking
 the staged result. The cloud reader uses an overlapping 30-minute window and
 per-person check IDs rather than continuing a provider cursor indefinitely.

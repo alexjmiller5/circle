@@ -90,7 +90,7 @@ test("shadow evaluation persists without sending and concurrent evaluations cann
   const evaluate = async (state) => {
     state.visits = 1;
     return {
-      alerts: [{ kind: "arrival", id: "p", name: "Sample" }],
+      alerts: [{ kind: "nearby", id: "p", name: "Sample", absence: 30 * 86400 }],
       report: { mapped: true },
     };
   };

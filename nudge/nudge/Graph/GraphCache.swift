@@ -10,15 +10,13 @@ struct CircleGraphCache: Sendable {
         let relations: [GraphRelation]
         let selfID: String?
         let refreshedAt: Date
-        /// Optional so offline copies saved before contact history existed still load.
-        var history: CommunicationHistory? = nil
         var circleMetadata: CircleMetadata? = nil
-        enum CodingKeys: String, CodingKey { case people, relations, selfID, refreshedAt, history, circleMetadata }
+        enum CodingKeys: String, CodingKey { case people, relations, selfID, refreshedAt, circleMetadata }
 
         init(people: [GraphPerson], relations: [GraphRelation], selfID: String?, refreshedAt: Date,
-             history: CommunicationHistory? = nil, circleMetadata: CircleMetadata? = nil) {
+             circleMetadata: CircleMetadata? = nil) {
             self.people = people; self.relations = relations; self.selfID = selfID
-            self.refreshedAt = refreshedAt; self.history = history; self.circleMetadata = circleMetadata
+            self.refreshedAt = refreshedAt; self.circleMetadata = circleMetadata
         }
 
         init(from decoder: any Decoder) throws {
@@ -27,7 +25,6 @@ struct CircleGraphCache: Sendable {
             relations = try values.decode([GraphRelation].self, forKey: .relations)
             selfID = try values.decodeIfPresent(String.self, forKey: .selfID)
             refreshedAt = try values.decode(Date.self, forKey: .refreshedAt)
-            history = try values.decodeIfPresent(CommunicationHistory.self, forKey: .history)
             do { circleMetadata = try values.decodeIfPresent(CircleMetadata.self, forKey: .circleMetadata) }
             catch is DecodingError { circleMetadata = CircleMetadata(definitions: [], unavailable: true) }
         }
@@ -69,11 +66,11 @@ struct CircleGraphCache: Sendable {
         return snapshot
     }
 
-    func save(_ graph: SocialGraph, history: CommunicationHistory? = nil, refreshedAt: Date, profile: String) throws {
+    func save(_ graph: SocialGraph, refreshedAt: Date, profile: String) throws {
         let path = try file(profile)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let snapshot = Snapshot(people: graph.people, relations: graph.relations, selfID: graph.selfID, refreshedAt: refreshedAt, history: history, circleMetadata: graph.circleMetadata)
+        let snapshot = Snapshot(people: graph.people, relations: graph.relations, selfID: graph.selfID, refreshedAt: refreshedAt, circleMetadata: graph.circleMetadata)
         try JSONEncoder().encode(snapshot).write(to: path, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
     }

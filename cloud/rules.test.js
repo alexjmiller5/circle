@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { observe, roster, reminders, relation } from "./rules.js";
+import { observe, relation } from "./rules.js";
+import { evaluate } from "./tick.js";
 const place = {
   city: "Example",
   country: "Canada",
@@ -17,13 +18,6 @@ const check = (t, city = "Example", id = "p") => ({
   run_complete: true,
   run_unresolved: 0,
   run_rows: 2,
-});
-test("collector pages have different timestamps, but partial and unresolved runs cannot replace the roster", () => {
-  expect(roster([check(1), check(4, "Example", "q")])).toEqual(["p", "q"]);
-  expect(roster([check(1), check(601, "Example", "q")])).toBeNull();
-  expect(
-    roster([check(1), { ...check(4, "Example", "q"), run_unresolved: 1 }]),
-  ).toBeNull();
 });
 test("fresh, distinct observations confirm a visit once and measure absence at first entry", () => {
   const state = {};
@@ -52,24 +46,91 @@ test("stale and paused evidence cannot rearm a visit", () => {
   expect(observe(state, [check(1000), check(1300)], place, 1310)).toEqual([]);
   expect(state.p.confirmedInside).toBe(true);
 });
-test("hangouts survive collector failure and arrivals exclude the last complete roster", () => {
-  const t = Date.UTC(2026, 0, 1, 12) / 1000;
-  const state = { roster: ["p"] },
-    rows = {
-      people: ["p", "q"].map((id) => ({
-        id,
-        name: id,
-        hangoutCadence: "weekly",
-      })),
-      locations: ["p", "q"].map((person) => ({ person, city: "Example" })),
-      hangouts: [],
-      arrivalReminders: [{ person: "p" }, { person: "q" }],
+test("a config with unused bindings and a saved state with unused keys still evaluate, reading only people", async () => {
+  const shape = [
+    [
+      [-2, -2],
+      [-2, 0],
+      [0, 0],
+      [0, -2],
+      [-2, -2],
+    ],
+  ];
+  const body = Bun.gzipSync(
+    JSON.stringify([
+      { city: "Example", region: "ON", countryCode: "CA" },
+      { coordinates: shape },
+    ]),
+  );
+  const header = Buffer.alloc(36);
+  [-2, -2, 0, 0].forEach((n, i) => header.writeDoubleLE(n, i * 8));
+  header.writeUInt32LE(body.length, 32);
+  const table = (name, fields) => ({
+    table: name,
+    fields: Object.fromEntries(fields.map((f) => [f, f])),
+  });
+  const env = {
+    ASSETS: { fetch: async () => new Response(Buffer.concat([header, body])) },
+    CIRCLE_CONFIG: JSON.stringify({
+      hub: "https://example.invalid",
+      checks: "checks",
+      location: "location",
+      zone: "UTC",
+      bindings: {
+        people: table("people", ["id", "name", "deleted", "hangoutCadence"]),
+        locations: table("bases", ["id", "person", "city", "end", "deleted"]),
+        hangouts: table("hangouts", ["id", "date", "people", "deleted"]),
+        arrivalReminders: table("arrivals", ["id", "person", "deleted"]),
+      },
+    }),
+  };
+  const now = 2000000000,
+    tables = [];
+  const state = {
+    roster: ["p"],
+    hangoutCheckedAt: 1,
+    reminded: { p: 1 },
+    arrivalWatch: { lastFix: 1, confirmed: { name: "example", country: "ca" } },
+    watch: { p: { confirmedInside: false, firstAwayAt: now - 40 * 86400 } },
+  };
+  const previous = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, options) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/tail"))
+        return Response.json({ lat: -1, lon: -1, tst: now - 10 });
+      if (path.endsWith("/records"))
+        return Response.json({
+          entries: [now - 400, now - 20].map((t) => ({
+            body: JSON.stringify(check(t)),
+          })),
+          next_cursor: null,
+        });
+      const request = JSON.parse(options.body);
+      tables.push(request.table);
+      expect(request.columns).toContain("hangoutCadence");
+      return Response.json({
+        rows: [
+          { id: "p", name: "Sample", deleted: null, hangoutCadence: "weekly" },
+        ],
+        next_cursor: null,
+      });
     };
-  const run = (at) => reminders(state, rows, place, at, at, "UTC");
-  expect(run(t).map((x) => x.kind)).toEqual(["hangout", "hangout"]);
-  expect(run(t + 300)).toEqual([{ kind: "arrival", id: "q" }]);
-  expect(run(t + 1900)).toEqual([]);
-  expect(run(t + 7 * 86400)).toHaveLength(2);
+    const { alerts, report } = await evaluate(
+      env,
+      state,
+      [{ enabled: 1, days: 7 }],
+      now,
+    );
+    expect(alerts.map((a) => [a.kind, a.id, a.name])).toEqual([
+      ["nearby", "p", "Sample"],
+    ]);
+    expect(report.count).toBe(1);
+    expect(tables).toEqual(["people"]);
+    expect(state.watch.p.confirmedInside).toBe(true);
+  } finally {
+    globalThis.fetch = previous;
+  }
 });
 
 test("the Worker rejects source redirects without forwarding the reader credential", async () => {

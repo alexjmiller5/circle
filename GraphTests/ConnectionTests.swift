@@ -19,8 +19,7 @@ private actor ConnectionFixture: CircleHTTPClient {
     func useRegistryContract(authFault: String? = nil) { registryContract = true; registryAuthFault = authFault }
     func failRegistryLaterPage() { registryLaterPageFails = true }
     var failRows = false
-    var failHistory = false
-    func failHistoryReads() { failHistory = true }
+    var pulledTables: [String] = []
     var requestedPaths: [String] = []
     var revocations = 0
     /// Statuses for the next revocations, in order; then revocations succeed.
@@ -51,7 +50,9 @@ private actor ConnectionFixture: CircleHTTPClient {
             else { value = ["name":"device:\(fingerprint)", "scopes":registryAuthFault == "missingGrant" ? bindings.scopes.filter { $0 != "tables:read:circles:source_label" }
                             : registryAuthFault == "extraGrant" ? bindings.scopes + ["tables:read:unrelated:id"] : bindings.scopes,
                            "enrollmentProfile":profile,
-                           "capabilities":["row_api":"v1", "schema":"none", "replica_sync":false]] }
+                           "capabilities":["row_api":"v1", "schema":"none", "replica_sync":false]
+                               // The hub states this for a profile that grants a revision-checked patch.
+                               .merging(bindings.scopes.contains { $0.hasPrefix("tables:patch:") } ? ["conditional_patch":"revision-v1"] : [:]) { $1 }] }
         case "/v1/consumer/config":
             value = ["profile":registryAuthFault == "wrongRevision" ? ["id":profileID,"revision":String(repeating:"c",count:64)] : profile, "config":["version":1,"namespace":"circle.reader","bindings":try JSONSerialization.jsonObject(with: JSONEncoder().encode(bindings))]]
         case "/v1/rows/pull":
@@ -79,12 +80,11 @@ private actor ConnectionFixture: CircleHTTPClient {
                     return CircleHTTPReply(status:200,data:try JSONSerialization.data(withJSONObject:value))
                 }
             }
-            if failHistory && table["table"] as? String == "talk_summary" { return CircleHTTPReply(status: 503, data: Data("{}".utf8)) }
-            value = ["rows":table["table"] as? String == "talk_summary" ? [[
-                "id":"p1:sms", "who":"p1", "via":"sms", "sent_at":"2026-09-01T10:00:00.000Z", "got_at":NSNull(), "answered_at":NSNull(),
-                "answered_secs":NSNull(), "call_at":NSNull(), "sent_n":1, "got_n":0, "answered_n":0, "missed_n":0, "from_at":NSNull(),
-                "to_at":NSNull(), "refreshed_at":"2026-10-09T00:00:00.000Z", "review":NSNull(), "updated_at":"2026-10-09T00:00:00.000Z",
-                "deleted_at":NSNull()]] : table["table"] as? String == "contacts" ? [["id":"p1","label":"Person 1","groups":NSNull(),"deleted_at":NSNull()]] : [], "next_cursor":NSNull()]
+            pulledTables.append(table["table"] as? String ?? "")
+            // One person; any further requested column is null.
+            var person = Dictionary(uniqueKeysWithValues: (table["columns"] as? [String] ?? []).map { ($0, NSNull() as Any) })
+            person["id"] = "p1"; person["label"] = "Person 1"
+            value = ["rows":table["table"] as? String == "contacts" ? [person] : [], "next_cursor":NSNull()]
         default: throw CircleConnectionError.invalidResponse
         }
         return CircleHTTPReply(status: 200, data: try JSONSerialization.data(withJSONObject: value))
@@ -233,31 +233,33 @@ private actor PausedSession: CircleHTTPClient {
     #expect(await fixture.requestedPaths.filter { $0 == "/v1/rows/pull" }.count == 4)
 }
 
-@Test @MainActor func historyProfileReadsSummariesAndAFailedHistoryReadKeepsTheLastOne() async throws {
-    var bindings = CirclePeopleBindings(
-        people: .init(table:"contacts", fields:["id":"id","name":"label","circles":"groups","deleted":"deleted_at"]),
-        relations: .init(table:"links", fields:["id":"id","person":"subject","related":"object","kind":"kind","deleted":"deleted_at"]),
-        locations: .init(table:"bases", fields:["id":"id","person":"person","city":"city","country":"country","start":"start","end":"end","deleted":"deleted_at"]))
-    bindings.summaries = summaryTable; bindings.imports = importTable; bindings.contacts = contactTable
+@Test @MainActor func enrolledProfileWithUnreadBindingsStillConnectsAndRefreshes() async throws {
+    let bindings = enrolledProfileBindings()
     let candidate = CircleDeviceCandidate(token: "fixture-candidate")
     let fixture = ConnectionFixture(fingerprint: candidate.fingerprint, bindings: bindings)
     let store = MemoryCredentialStore()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let cache = CircleGraphCache(directory: directory)
-    let model = CircleConnectionModel(store: store, cache: cache, candidate: { candidate }, client: { _,_ in fixture })
+    let model = CircleConnectionModel(store: store, cache: CircleGraphCache(directory: directory),
+                                      candidate: { candidate }, client: { _,_ in fixture })
     await model.connect(endpoint: "https://example.invalid")
     #expect(model.failure == nil)
-    #expect(store.value?.profile.scopes.contains("tables:read:talk_runs:why") == true)
-    let first = try #require(model.history)
-    #expect(first.channels["p1"]?.first?.sent == 1)
-    #expect(try cache.load(profile: try #require(store.value?.preferenceKey))?.history == first)
-    await fixture.failHistoryReads()
+    #expect(model.graph?.byID["p1"]?.name == "Person 1")
+    // The stored profile carries every grant of the enrolled profile, or the exact-grant check would fail.
+    let scopes = try #require(store.value?.profile.scopes)
+    #expect(scopes == bindings.scopes && scopes.count == 57)
+    #expect(scopes.contains("tables:read:talk_runs:why") && scopes.contains("tables:read:meetups:day"))
+    #expect(scopes.contains("tables:patch:contacts:every") && scopes.contains { $0.hasPrefix("rows:create:hangouts-v1:") })
     await model.refresh()
     #expect(model.failure == nil)
     #expect(model.graph?.byID["p1"] != nil)
-    #expect(model.history == first)
-    #expect(model.historyFailure != nil)
+    // Only the graph tables are read.
+    #expect(await Set(fixture.pulledTables) == ["contacts", "links", "bases"])
+    // A fresh launch restores the stored connection and its offline copy.
+    let relaunched = CircleConnectionModel(store: store, cache: CircleGraphCache(directory: directory),
+                                           candidate: { candidate }, client: { _,_ in fixture })
+    await relaunched.restore()
+    #expect(relaunched.failure == nil && relaunched.graph?.byID["p1"] != nil)
 }
 
 @Test @MainActor func optionalRegistryProfileConnectsThroughExactNativeBindingValidation() async throws {

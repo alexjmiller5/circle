@@ -6,7 +6,7 @@ struct CircleApp: App {
     @UIApplicationDelegateAdaptor(CircleAppDelegate.self) private var delegate
     #endif
     @State private var push = NearbyAlertsRegistration.shared
-    init() { ReachOutNotifications.shared.register() }
+    init() { CircleNotifications.shared.register() }
 
     var body: some Scene {
         WindowGroup {

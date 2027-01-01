@@ -13,7 +13,15 @@ import time
 from pathlib import Path
 
 
-def migrated(snapshot, roster):
+# Keys an earlier sender or Worker version kept; never imported or compared.
+RETIRED = ("roster", "arrivalWatch", "reminded", "hangoutCheckedAt")
+
+
+def current(state):
+    return {k: v for k, v in state.items() if k not in RETIRED}
+
+
+def migrated(snapshot):
     def dates(data):
         if isinstance(data, dict):
             return {k: dates(v) for k, v in data.items()}
@@ -21,9 +29,8 @@ def migrated(snapshot, roster):
             return data + 978307200
         return data
 
-    state = dates(snapshot)
+    state = current(dates(snapshot))
     state["watch"] = state["watch"]["visits"]
-    state["roster"] = roster
     return state
 
 
@@ -90,12 +97,9 @@ def main():
                 or status["mode"] != "shadow"
             ):
                 sys.exit("Stage the stopped sender's snapshot from shadow mode")
-            current = json.loads(
-                query("SELECT state FROM control WHERE id=1")[0]["state"]
-            )
-            if not current.get("roster") or status["last_test"] != 200:
-                sys.exit("Missing complete roster or successful test")
-            state = migrated(json.loads(args.snapshot.read_text()), current["roster"])
+            if status["last_test"] != 200:
+                sys.exit("Missing successful test")
+            state = migrated(json.loads(args.snapshot.read_text()))
             changed = query(
                 "UPDATE control SET mode='paused',state=?,revision=revision+1,test_device=NULL WHERE mode='shadow' AND revision=? RETURNING mode,state",
                 [json.dumps(state), status["revision"]],
@@ -112,9 +116,7 @@ def main():
             state = json.loads(
                 query("SELECT state FROM control WHERE id=1")[0]["state"]
             )
-            if state != migrated(
-                json.loads(args.snapshot.read_text()), state["roster"]
-            ):
+            if current(state) != migrated(json.loads(args.snapshot.read_text())):
                 sys.exit("Snapshot does not match")
             changed = query(
                 "UPDATE control SET mode='live',revision=revision+1 WHERE mode='paused' AND revision=? AND EXISTS(SELECT 1 FROM devices) RETURNING mode",

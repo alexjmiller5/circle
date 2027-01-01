@@ -112,121 +112,6 @@ final class ExplorerUITests: XCTestCase {
     }
 
     @MainActor
-    func testTrackingSurvivesRelaunchAndCanBeRemoved() {
-        let app = testApp()
-        app.launchArguments = ["--preview-graph", "--reset-explorer-preferences"]
-        app.launch()
-        let search = app.textFields["Find a person"]
-        search.clickOrTap()
-        search.typeText("Person 1")
-        app.buttons["search-person-01"].clickOrTap()
-        openDetails(app)
-        let track = app.buttons["tracking-person-01"]
-        XCTAssertTrue(track.waitForExistence(timeout: 5))
-        track.clickOrTap()
-        XCTAssertEqual(track.value as? String, "Tracked")
-        app.terminate()
-        app.launchArguments = ["--preview-graph"]
-        app.launch()
-        let tracked = app.buttons["tracked-person-01"]
-        XCTAssertTrue(tracked.waitForExistence(timeout: 5))
-        tracked.clickOrTap()
-        openDetails(app)
-        XCTAssertEqual(app.buttons["tracking-person-01"].value as? String, "Tracked")
-        app.buttons["tracking-person-01"].clickOrTap()
-        XCTAssertFalse(app.buttons["tracked-person-01"].exists)
-    }
-
-    @MainActor
-    private func openReachOutTab(_ app: XCUIApplication) {
-        #if os(macOS)
-        let tab = app.radioButtons["Reach out"].exists ? app.radioButtons["Reach out"] : app.buttons["Reach out"]
-        #else
-        let tab = app.tabBars.buttons["Reach out"].exists ? app.tabBars.buttons["Reach out"] : app.buttons["Reach out"]
-        #endif
-        XCTAssertTrue(tab.waitForExistence(timeout: 10))
-        tab.clickOrTap()
-    }
-
-    @MainActor
-    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
-        // Lists load rows lazily, so a row above the viewport does not exist yet: search both ways.
-        for down in [true, false] {
-            for _ in 0..<10 where !(element.exists && element.isHittable) {
-                #if os(macOS)
-                app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: down ? -200 : 200)
-                #else
-                if down { app.swipeUp() } else { app.swipeDown() }
-                #endif
-            }
-        }
-    }
-
-    @MainActor
-    func testReachOutShowsSeparateSummaryAndAppFetchTimes() {
-        let app = testApp()
-        app.launchArguments = ["--preview-graph", "--reset-explorer-preferences", "--reduce-motion"]
-        app.launch()
-        openReachOutTab(app)
-        let partial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'WhatsApp messages: partial'")).firstMatch
-        XCTAssertTrue(partial.waitForExistence(timeout: 5))
-        let summary = app.staticTexts["history-summary-updated"]
-        let fetched = app.staticTexts["history-app-fetched"]
-        XCTAssertTrue(summary.exists)
-        XCTAssertTrue(fetched.exists)
-        XCTAssertTrue(summary.displayedText.hasPrefix("Latest history summary "))
-        XCTAssertTrue(fetched.displayedText.hasPrefix("App fetched "))
-        XCTAssertNotEqual(summary.displayedText.dropFirst("Latest history summary ".count),
-                          fetched.displayedText.dropFirst("App fetched ".count))
-    }
-
-    @MainActor
-    func testReachOutGroupsExplainReasonsAndSettingsPersist() {
-        let app = testApp()
-        app.launchArguments = ["--preview-graph", "--reset-explorer-preferences", "--reduce-motion"]
-        app.launch()
-        openReachOutTab(app)
-        XCTAssertTrue(app.staticTexts["reachout-group-due"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["history-summary-updated"].exists)
-        let person = app.buttons["reachout-person-01"]
-        XCTAssertTrue(person.waitForExistence(timeout: 5))
-        XCTAssertTrue(person.label.contains("since your last sent message"), person.label)
-        XCTAssertTrue(person.label.contains("does not reset"), person.label)
-        // Incoming-only history is unknown, never "never contacted".
-        let unknown = app.buttons["reachout-person-08"]
-        scrollTo(unknown, in: app)
-        XCTAssertTrue(unknown.label.contains("Unknown"), unknown.label)
-        XCTAssertFalse(unknown.label.lowercased().contains("never contacted"))
-        scrollTo(person, in: app)
-        person.clickOrTap()
-        XCTAssertTrue(app.staticTexts["reachout-status"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.otherElements["history-imessage"].exists || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'iMessage'")).firstMatch.exists)
-        let quarterly = app.buttons["cadence-quarterly"]
-        scrollTo(quarterly, in: app)
-        quarterly.clickOrTap()
-        let high = app.buttons["priority-high"]
-        scrollTo(high, in: app)
-        high.clickOrTap()
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Reach-out person"; screenshot.lifetime = .keepAlways; add(screenshot)
-        app.terminate()
-        app.launchArguments = ["--preview-graph", "--reduce-motion"]
-        app.launch()
-        openReachOutTab(app)
-        XCTAssertTrue(app.staticTexts["reachout-group-due"].waitForExistence(timeout: 10))
-        let again = app.buttons["reachout-person-01"]
-        scrollTo(again, in: app)
-        XCTAssertTrue(app.staticTexts["reachout-group-month"].exists)
-        // A quarterly cadence moves 40 days of silence out of Due into the one-month group.
-        XCTAssertTrue(again.label.contains("Every three months cadence"), again.label)
-        XCTAssertTrue(again.label.contains("High priority"), again.label)
-        again.clickOrTap()
-        let saved = app.buttons["cadence-quarterly"]
-        scrollTo(saved, in: app)
-        XCTAssertEqual(saved.value as? String, "Selected")
-    }
-
-    @MainActor
     func testZoomedOutOverviewKeepsNamesAccessibleAndFocusReadable() {
         let app = testApp()
         app.launchArguments = ["--preview-graph", "--reset-explorer-preferences", "--reduce-motion"]
@@ -347,6 +232,14 @@ final class ExplorerUITests: XCTestCase {
         let mapTab = app.buttons.matching(NSPredicate(format: "label == %@", "Map")).firstMatch
         #endif
         XCTAssertTrue(mapTab.waitForExistence(timeout: 10))
+        // Explorer and Map are the only tabs.
+        #if os(macOS)
+        XCTAssertEqual(app.radioButtons.count, 2)
+        XCTAssertTrue(app.radioButtons["Explorer"].exists)
+        #else
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@", "Explorer")).firstMatch.exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == %@", "Reach out")).firstMatch.exists)
+        #endif
         mapTab.clickOrTap()
         XCTAssertFalse(app.staticTexts["Met where"].exists)
         let collapsed = XCTAttachment(screenshot: app.screenshot())

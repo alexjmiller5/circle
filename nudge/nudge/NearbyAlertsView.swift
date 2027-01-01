@@ -161,6 +161,17 @@ struct NearbyAlertsSettings: View {
     }
 }
 
+/// Without a delegate the system hides a notification that arrives while Circle is open.
+final class CircleNotifications: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = CircleNotifications()
+
+    func register() { UNUserNotificationCenter.current().delegate = self }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+}
+
 #if os(iOS)
 final class CircleAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

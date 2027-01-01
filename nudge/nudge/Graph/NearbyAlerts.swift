@@ -134,6 +134,14 @@ extension FriendCityCheck {
     }
 }
 
+/// Device-wide notification choices.
+public struct ReminderSettings: Codable, Equatable, Sendable {
+    /// Lock-screen privacy: notifications never carry the person's name.
+    public var hideNames = false
+
+    public init() {}
+}
+
 public enum NearbyAlerts {
     static let prefix = "circle.nearby."
 

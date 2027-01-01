@@ -11,40 +11,28 @@ struct ContentView: View {
 /// Explicit synthetic development entry point; never presented as live data.
 struct PreviewCircleView: View {
     @State private var tab = "explorer"
-    @State private var reachOut = ReachOutModel(profile: "preview", history: PreviewGraph.history)
     @State private var avatars = CircleAvatars(loader: PreviewGraph.photos)
 
     var body: some View {
         CircleTabs(explorer: ExplorerView(graph: PreviewGraph.graph),
                    map: PeopleMapView(graph: PreviewGraph.graph, locator: CirclePlaceLocator(cache: nil, geocoder: CircleSystemGeocoder()),
                                       photos: PreviewGraph.photos, isPreview: true),
-                   reachOut: ReachOutTab(graph: PreviewGraph.graph, fetchedAt: PreviewGraph.history.refreshedAt?.addingTimeInterval(3600)),
                    tab: $tab)
-            .environment(reachOut)
             .environment(avatars)
-            .modifier(ReachOutReminderScheduling(model: reachOut, people: PreviewGraph.graph.people))
     }
 }
 
-struct CircleTabs<Explorer: View, PeopleMap: View, ReachOut: View>: View {
+struct CircleTabs<Explorer: View, PeopleMap: View>: View {
     let explorer: Explorer
     let map: PeopleMap
-    let reachOut: ReachOut
     /// Owned above any view whose identity resets on refresh.
     @Binding var tab: String
-    @Environment(\.circleApp) private var app
 
     var body: some View {
         TabView(selection: $tab) {
             explorer.tabItem { Label("Explorer", systemImage: "circle.hexagongrid") }.tag("explorer")
             map.tabItem { Label("Map", systemImage: "map") }.tag("map")
-            reachOut.overlay(alignment: .bottomTrailing) { appMenu }.tabItem { Label("Reach out", systemImage: "bubble.left.and.bubble.right") }.tag("reachout")
         }
-    }
-
-    /// Reach Out currently has only app-wide actions.
-    @ViewBuilder private var appMenu: some View {
-        if app != nil { CircleMenuButton {}.padding(12) }
     }
 }
 
@@ -52,8 +40,6 @@ struct ExplorerView: View {
     let graph: SocialGraph
     @State private var state: ExplorerState
     @State private var query = ""
-    @State private var trackedIDs: Set<String>
-    private let tracking: TrackingPreferencesStore
     @FocusState private var searchFocused: Bool
     @State private var centerRequest = 0
     @State private var showDetails = false
@@ -68,13 +54,9 @@ struct ExplorerView: View {
         self.graph = graph
         let preferences = UserDefaults.standard
         self.preferences = preferences
-        let tracking = TrackingPreferencesStore(defaults: preferences, profile: profile)
-        self.tracking = tracking
         if isPreview && ProcessInfo.processInfo.arguments.contains("--reset-explorer-preferences") {
             preferences.removeObject(forKey: preferenceKey)
-            tracking.save([])
         }
-        _trackedIDs = State(initialValue: tracking.load())
         var initial = ExplorerState(selfID: graph.selfID)
         ExplorerPreferences(values: preferences.dictionary(forKey: preferenceKey) ?? [:]).apply(to: &initial)
         if ProcessInfo.processInfo.arguments.contains("--reduce-motion") { initial.motion = false }
@@ -119,7 +101,6 @@ struct ExplorerView: View {
             .presentationDetents([.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
-        .onChange(of: trackedIDs) { _, ids in tracking.save(ids) }
         .onChange(of: state) { old, new in
             preferences.set(ExplorerPreferences(state: new).values, forKey: preferenceKey)
             if old.layout != new.layout || old.grouping != new.grouping || old.location != new.location ||
@@ -129,7 +110,7 @@ struct ExplorerView: View {
         }
     }
 
-    /// Search, focus history and tracked people float over the full-bleed graph.
+    /// Search and focus history float over the full-bleed graph.
     private var topBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -143,8 +124,6 @@ struct ExplorerView: View {
                 let matches = graph.people.filter { $0.name.localizedStandardContains(trimmed) }
                 if matches.isEmpty { Text("No matching people").font(.caption).foregroundStyle(.secondary) }
                 chips(matches, id: "search") { select(.person($0.id)); query = "" }
-            } else if !trackedIDs.isEmpty {
-                chips(graph.people.filter { trackedIDs.contains($0.id) }, id: "tracked") { select(.person($0.id)) }
             }
             HStack(spacing: 8) {
                 Button { state.back() } label: { Label("Back", systemImage: "chevron.backward") }.disabled(!state.canGoBack)
@@ -202,7 +181,7 @@ struct ExplorerView: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
-            GraphDetails(graph: graph, state: state, trackedIDs: $trackedIDs, select: select)
+            GraphDetails(graph: graph, state: state, select: select)
             Divider()
             VStack(alignment: .leading, spacing: 4) {
                 Text(state.grouping == .city ? "Cities" : state.grouping == .connections ? "Connected groups" : "Circles")

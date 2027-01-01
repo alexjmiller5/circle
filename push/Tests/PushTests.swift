@@ -110,6 +110,7 @@ private actor Hub: CircleHTTPClient {
     var history: [String: [String]] = [:]
     var location: String = "null"
     var reads: [String] = []
+    var tables: [String] = []
     func request(path: String, method: String, body: Data?, maxBytes: Int) async throws -> CircleHTTPReply {
         reads.append(path)
         if let url = URLComponents(string: path),
@@ -139,12 +140,8 @@ private actor Hub: CircleHTTPClient {
         if path == "/v1/rows/pull" {
             let request = try JSONSerialization.jsonObject(with: body!) as! [String: Any]
             let table = request["table"] as! String, columns = request["columns"] as! [String]
-            let all: [[String: Any]] = switch table {
-            case "contacts": [["id": "p1", "label": "Person 1", "every": "monthly", "deleted_at": NSNull()]]
-            case "bases": [["id": "b1", "who": "p1", "city": "City A, State A", "country": NSNull(), "until": NSNull(), "deleted_at": NSNull()]]
-            case "arrivals": [["id": "r1", "who": "p1", "city": "City B", "country": "Country", "deleted_at": NSNull()]]
-            default: [["id": "h1", "day": "2026-08-01", "who": "[\"p1\"]", "deleted_at": NSNull()]]
-            }
+            tables.append(table)
+            let all: [[String: Any]] = [["id": "p1", "label": "Person 1", "every": "monthly", "deleted_at": NSNull()]]
             let rows = all.map { row in row.filter { columns.contains($0.key) } }
             return CircleHTTPReply(status: 200, data: try JSONSerialization.data(withJSONObject: ["rows": rows, "next_cursor": NSNull()]))
         }
@@ -203,89 +200,34 @@ private func check(_ id: String, at: Double, city: String = "City A") -> String 
     #expect(TailnetOwner.login(status: shared) == nil)
 }
 
-@Test func evaluatorNudgesDueHangoutsInYourCityAtMostEveryHalfHourAndOncePerPeriod() async throws {
+@Test func bindingsFileNamingUnusedTablesStillLoadsAndReadsOnlyPeople() async throws {
+    let file = Data(#"""
+    {"people":{"table":"contacts","fields":{"id":"id","name":"label","deleted":"deleted_at","hangoutCadence":"every"}},
+     "locations":{"table":"bases","fields":{"id":"id","person":"who","city":"city","country":"country","end":"until","deleted":"deleted_at"}},
+     "hangouts":{"table":"meetups","fields":{"id":"id","date":"day","people":"who","deleted":"deleted_at"}},
+     "arrivalReminders":{"table":"arrivals","fields":{"id":"id","person":"who","city":"city","country":"country","deleted":"deleted_at"}}}
+    """#.utf8)
+    let bindings = try JSONDecoder().decode(PushBindings.self, from: file)
+    try bindings.validate()
+    #expect(bindings.scopes == ["tables:read:contacts:deleted_at", "tables:read:contacts:every", "tables:read:contacts:id", "tables:read:contacts:label"])
+    // Only the people table is read, and alerts keep their names.
     let hub = Hub()
+    let t0 = 1_800_000_000.0
+    await hub.set(page: nil, entries: [check("a1", at: t0), check("a2", at: t0 + 300)], next: nil)
     await hub.set(location: #"{"lat":40.7,"lon":-74.0}"#)
-    var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "America/New_York")!
-    let bindings = PushBindings(
-        people: CircleProjectionTable(table: "contacts", fields: ["id": "id", "name": "label", "hangoutCadence": "every", "deleted": "deleted_at"]),
-        locations: CircleProjectionTable(table: "bases", fields: ["id": "id", "person": "who", "city": "city", "country": "country", "end": "until", "deleted": "deleted_at"]),
-        hangouts: CircleProjectionTable(table: "meetups", fields: ["id": "id", "date": "day", "people": "who", "deleted": "deleted_at"]))
-    try bindings.validate()
-    #expect(bindings.scopes.contains("tables:read:contacts:every") && bindings.scopes.contains("tables:read:meetups:day"))
     let evaluator = NearbyEvaluator(hub: hub, checksStream: "checks", locationStream: "fixes", bindings: bindings,
-                                    geocode: { _, _ in CurrentPlace(city: "City A", district: nil, region: "AA", country: nil, countryCode: nil) },
-                                    calendar: calendar)
-    let noon = calendar.date(from: DateComponents(year: 2026, month: 10, day: 12, hour: 12))!
+                                    geocode: { _, _ in CurrentPlace(city: "City A", district: nil, region: "AA", country: nil, countryCode: nil) })
     var state = PushState()
-    let first = try await evaluator.step(&state, now: noon)
-    #expect(first.nudges.map(\.personID) == ["p1"] && first.nudges.first?.lastDay == "2026-08-01")
-    // Within the half hour nothing is re-read; within the cadence nobody is nudged twice.
-    #expect(try await evaluator.step(&state, now: noon.addingTimeInterval(600)).nudges.isEmpty)
-    #expect(try await evaluator.step(&state, now: noon.addingTimeInterval(3_600)).nudges.isEmpty)
-    let restored = try JSONDecoder().decode(PushState.self, from: JSONEncoder().encode(state))
-    #expect(restored.hangoutReminded["p1"] == noon)
+    #expect(try await evaluator.step(&state, now: Date(timeIntervalSince1970: t0 + 330)).alerts.map(\.name) == ["Person 1"])
+    #expect(await hub.tables == ["contacts"])
 }
 
-@Test func evaluatorUsesArrivalOverrideAndKeepsCadenceSeparate() async throws {
-    let hub = Hub()
-    let people = CircleProjectionTable(table: "contacts", fields: ["id": "id", "name": "label", "deleted": "deleted_at", "hangoutCadence": "every"])
-    let locations = CircleProjectionTable(table: "bases", fields: ["id": "id", "person": "who", "city": "city", "country": "country", "end": "until", "deleted": "deleted_at"])
-    let hangouts = CircleProjectionTable(table: "hangouts", fields: ["id": "id", "date": "day", "people": "who", "deleted": "deleted_at"])
-    let arrivals = CircleProjectionTable(table: "arrivals", fields: ["id": "id", "person": "who", "city": "city", "country": "country", "deleted": "deleted_at"])
-    let bindings = PushBindings(people: people, locations: locations, hangouts: hangouts, arrivalReminders: arrivals)
-    try bindings.validate()
-    #expect(bindings.scopes.contains("tables:read:arrivals:city"))
-    let evaluator = NearbyEvaluator(hub: hub, checksStream: "checks", locationStream: "fixes", bindings: bindings,
-                                    geocode: { _, _ in CurrentPlace(city: "City B", district: nil, region: nil, country: "Country", countryCode: "CC") },
-                                    findMyIDs: { ["other"] })
-    var state = PushState()
-    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000000}"#)
-    let first = try await evaluator.step(&state, now: Date(timeIntervalSince1970: 1_800_000_030))
-    #expect(first.arrivals.isEmpty)
-    #expect(first.nudges.isEmpty)
-    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000300}"#)
-    let second = try await evaluator.step(&state, now: Date(timeIntervalSince1970: 1_800_000_330))
-    #expect(second.arrivals.map(\.id) == ["p1"])
-    #expect(second.nudges.isEmpty)
-}
-
-@Test func arrivalDeliveryWaitsForSavedStateAndDoesNotReplayAfterRestart() async throws {
-    let hub = Hub()
-    let people = CircleProjectionTable(table: "contacts", fields: ["id": "id", "name": "label", "deleted": "deleted_at"])
-    let locations = CircleProjectionTable(table: "bases", fields: ["id": "id", "person": "who", "city": "city", "country": "country", "end": "until", "deleted": "deleted_at"])
-    let arrivals = CircleProjectionTable(table: "arrivals", fields: ["id": "id", "person": "who", "city": "city", "country": "country", "deleted": "deleted_at"])
-    let evaluator = NearbyEvaluator(hub: hub, checksStream: "checks", locationStream: "fixes",
-                                    bindings: PushBindings(people: people, locations: locations, arrivalReminders: arrivals),
-                                    geocode: { _, _ in CurrentPlace(city: "City B", district: nil, region: nil, country: "Country", countryCode: "CC") },
-                                    findMyIDs: { ["other"] })
-    let firstFix = Date(timeIntervalSince1970: 1_800_000_000)
-    let confirmation = firstFix.addingTimeInterval(300)
-    var state = PushState()
-    var saved = Data()
-    var delivered: [String] = []
-    func save(_ state: PushState) throws { saved = try JSONEncoder().encode(state) }
-    func deliver(_ step: PushStep) { delivered.append(contentsOf: step.arrivals.map(\.id)) }
-
-    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000000}"#)
-    try await evaluator.evaluateAndDeliver(&state, now: firstFix, persist: save, deliver: deliver)
-    #expect(delivered.isEmpty)
-
-    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000300}"#)
-    await #expect(throws: CocoaError.self) {
-        try await evaluator.evaluateAndDeliver(&state, now: confirmation, persist: { _ in
-            throw CocoaError(.fileWriteOutOfSpace)
-        }, deliver: deliver)
-    }
-    #expect(delivered.isEmpty)
-    try await evaluator.evaluateAndDeliver(&state, now: confirmation, persist: save, deliver: deliver)
-    #expect(delivered == ["p1"])
-
-    // An immediate restart after APNs accepts the push loads the confirmed visit.
-    state = try JSONDecoder().decode(PushState.self, from: saved)
-    await hub.set(location: #"{"lat":40.7,"lon":-74.0,"tst":1800000600}"#)
-    try await evaluator.evaluateAndDeliver(&state, now: confirmation.addingTimeInterval(300), persist: save, deliver: deliver)
-    #expect(delivered == ["p1"])
+@Test func stateFileWithUnusedKeysStillLoads() throws {
+    let old = Data(#"{"cursor":"Y3Vyc29yMQ==","watch":{"visits":{}},"hangoutCheckedAt":780000000,"reminded":{"p1":780000000},"arrivalWatch":{"confirmed":{"name":"city a","country":"aa"},"lastFix":780000000}}"#.utf8)
+    let state = try JSONDecoder().decode(PushState.self, from: old)
+    #expect(state.cursor == "Y3Vyc29yMQ==")
+    let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as! [String: Any]
+    #expect(Set(saved.keys) == ["cursor", "watch"])
 }
 
 @Test func registrationPersistsPreferencesAndOldClientsCannotOverwriteThem() throws {

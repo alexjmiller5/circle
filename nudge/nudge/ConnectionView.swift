@@ -16,28 +16,22 @@ struct ConnectedCircleView: View {
     @State private var showConnection = false
     @State private var identityError: String?
     @State private var tab = "explorer"
-    @State private var reachOut: ReachOutModel?
     /// One photo loader and thumbnail cache per connection, kept across refreshes.
     @State private var avatars: CircleAvatars?
-    @State private var editor: CircleEditor?
 
     var body: some View {
         VStack(spacing: 0) {
             if let graph = model.graph, let connection = model.connection {
                 if model.failure != nil || model.cacheMessage != nil || graph.selfID == nil { connectionNotice }
-                if let reachOut, reachOut.profile == connection.preferenceKey, let avatars {
+                if let avatars {
                     CircleTabs(explorer: ExplorerView(graph: graph, profile: connection.preferenceKey),
                                map: PeopleMapView(graph: graph, locator: Self.locator(connection), photos: avatars.loader, isPreview: false),
-                               reachOut: ReachOutTab(graph: graph, fetchedAt: model.refreshedAt),
                                tab: $tab)
                         .id("\(model.refreshedAt?.timeIntervalSince1970 ?? 0):\(graph.selfID ?? "")")
-                        .environment(reachOut)
                         .environment(avatars)
-                        .environment(\.circleEditor, editor)
                         .environment(\.circleApp, CircleAppActions(updated: model.refreshedAt, busy: model.busy,
                                                                     refresh: { Task { await model.refresh() } },
                                                                     showConnection: { showConnection = true }))
-                        .modifier(ReachOutReminderScheduling(model: reachOut, people: graph.people))
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -65,16 +59,8 @@ struct ConnectedCircleView: View {
         }
         .task { await model.restore() }
         .task(id: model.connection?.revision) {
-            reachOut = model.connection.map { ReachOutModel(profile: $0.preferenceKey, history: model.history) }
             avatars = model.connection.map { CircleAvatars(loader: Self.photos($0)) }
-            editor = model.connection.flatMap { connection in
-                (try? CircleHTTPTransport(endpoint: connection.endpoint, token: connection.token))
-                    .flatMap { CircleEditor(client: $0, bindings: connection.bindings) }
-            }
-            reachOut?.historyFailure = model.historyFailure
         }
-        .onChange(of: model.history) { _, value in reachOut?.history = value }
-        .onChange(of: model.historyFailure) { _, value in reachOut?.historyFailure = value }
     }
 
     private static func locator(_ connection: StoredCircleConnection) -> CirclePlaceLocator {
@@ -115,7 +101,9 @@ struct ConnectedCircleView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let connection = model.connection {
                 Text(connection.endpoint).font(.callout).textSelection(.enabled)
-                Text(editor == nil ? "Read-only People connection" : "People connection: reads, plus hangout cadence and logged hangouts")
+                Text(connection.profile.scopes.allSatisfy { $0.hasPrefix("tables:read:") || $0.hasPrefix("files:read:") }
+                     ? "Read-only People connection"
+                     : "People connection. Circle only reads; this profile also grants writes Circle does not use.")
                     .foregroundStyle(.secondary)
                 if let graph = model.graph {
                     Picker("My person record", selection: Binding(get: { graph.selfID ?? "" }, set: { value in
@@ -151,7 +139,7 @@ struct ConnectedCircleView: View {
                 TextField("Service URL", text: $endpoint)
                     .textFieldStyle(.roundedBorder).accessibilityIdentifier("Service URL")
                     .disabled(model.busy)
-                Text("Circle requests names, circles, recorded relationships, residence history, profile photos, per-channel contact summaries and logged hangouts, plus permission to set a person's hangout cadence and log hangouts. Approval happens in your service; Circle never asks for an operator token.")
+                Text("Circle reads names, circles, recorded relationships, residence history and profile photos. Your service's profile lists the exact access on its approval page and may grant more than Circle uses. Approval happens in your service; Circle never asks for an operator token.")
                     .font(.caption).foregroundStyle(.secondary)
                 if model.approvalURL == nil {
                     Button("Connect to People") {

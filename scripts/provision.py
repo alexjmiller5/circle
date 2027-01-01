@@ -93,13 +93,18 @@ def deployment_account() -> str:
         return account_id(c)
 
 
-def reader():
-    config = json.loads(os.environ["CIRCLE_CONFIG"])
+def reader_scopes(config):
+    """The two streams and the people columns; other bindings in the config are not read."""
+    people = config["bindings"]["people"]
     scopes = {f"streams:read:{config[key]}" for key in ("checks", "location")}
-    for table in config["bindings"].values():
-        scopes.update(
-            f"tables:read:{table['table']}:{col}" for col in table["fields"].values()
-        )
+    scopes.update(
+        f"tables:read:{people['table']}:{col}" for col in people["fields"].values()
+    )
+    return sorted(scopes)
+
+
+def reader():
+    scopes = reader_scopes(json.loads(os.environ["CIRCLE_CONFIG"]))
     result = subprocess.run(
         [
             "soma",
@@ -107,7 +112,7 @@ def reader():
             "create",
             NAME + "-cloud",
             "--scopes",
-            ",".join(sorted(scopes)),
+            ",".join(scopes),
         ],
         check=True,
         capture_output=True,
